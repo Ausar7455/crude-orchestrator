@@ -124,3 +124,15 @@ def test_transport_failure_is_logged_and_redacted(tmp_path):
     assert "SECRET" not in str(exc.value)
     rec = audit(tmp_path)[-1]
     assert rec["decision"] == "failed" and "SECRET" not in json.dumps(rec)
+
+def test_transport_failure_does_not_chain_the_raw_error(tmp_path):
+    def boom(url, timeout, max_bytes):
+        raise OSError("failed " + url)
+    g = Gateway(ALLOW, audit_path=tmp_path / "audit.jsonl", transport=boom)
+    key = "".join(["SEC", "RET"])  # built at runtime so the test's own source line is clean
+    with pytest.raises(GatewayBlocked) as exc:
+        g.fetch("eia_api", "https://api.eia.gov/v2/x?api_key=" + key)
+    assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__ or exc.value.__context__ is None
+    import traceback
+    assert "SECRET" not in "".join(traceback.format_exception(exc.value))

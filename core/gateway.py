@@ -133,12 +133,17 @@ class Gateway:
         v = self.evaluator.check_request(req)
         if not v.allow:
             self._block(url, source_id, v.reason)
+        failure = None
         try:
             status, body = self.transport(url, self.timeout, self.max_bytes)
         except GatewayBlocked as exc:
-            self._block(url, source_id, str(exc))
+            failure = (redact(str(exc)), "blocked")
         except Exception as exc:  # network errors can echo the URL, so redact before logging
-            self._block(url, source_id, redact(f"{type(exc).__name__}: {exc}"), "failed")
+            failure = (redact(f"{type(exc).__name__}: {exc}"), "failed")
+        if failure:
+            # Raised outside the except block so the raw error (and any secret in its
+            # URL) is not chained onto the traceback.
+            self._block(url, source_id, failure[0], failure[1])
         if len(body) > self.max_bytes:
             self._block(url, source_id, "response too large", "quarantined")
         v = self.evaluator.check_response(req, body)
