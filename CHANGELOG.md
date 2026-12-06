@@ -35,3 +35,10 @@
 - store/sqlite.py with tests: append-only SQLite file for evidence, events, and
   forecasts. The database rejects updates and deletes. An event status change
   is a new snapshot that keeps the earlier history and adds to it.
+
+## 0.7.0 - 2026-12-05
+- run/weekly.py with tests: one weekly run of agents 01-06. The steward sends
+  only evidence published by the cutoff. The challenger answers before seeing
+  the mechanism contract. Gates in core/gates.py can stop a forecast. The
+  evaluator's Brier score comes from core/calcs.py. Model calls go through the
+  Anthropic Python SDK, with the key read from ANTHROPIC_API_KEY.
