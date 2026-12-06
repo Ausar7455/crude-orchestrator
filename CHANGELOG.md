@@ -30,3 +30,8 @@
   NYMEX WTI (contract 067651) and emit one evidence record per published
   position. Publication time is the Friday 15:30 US Eastern after the Tuesday
   report date, with an override when a holiday moves the release.
+
+## 0.6.0 - 2026-12-05
+- store/sqlite.py with tests: append-only SQLite file for evidence, events, and
+  forecasts. The database rejects updates and deletes. An event status change
+  is a new snapshot that keeps the earlier history and adds to it.
