@@ -1,0 +1,212 @@
+"""One swing research run from the command line.
+
+`python -m run` reads keys from .env, fetches the latest EIA weekly stocks and
+CFTC crude positions, saves them, and asks the weekly runner for a decision.
+`--dry-run` still fetches and saves, and it does not call a model.
+
+This command never places an order.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from core.cost import estimate_run_cost_usd
+from run.weekly import MODELS, default_client, weekly_run
+from store import Store, StoreError
+from steward.cftc import CftcError, fetch_crude_oil_cot
+from steward.eia import EiaError, fetch_weekly_crude_stocks
+
+fetch_eia = fetch_weekly_crude_stocks
+fetch_cftc = fetch_crude_oil_cot
+
+ROOT = Path(__file__).resolve().parents[1]
+QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
+
+
+def load_env_file(path: Path | str, environ: dict[str, str]) -> None:
+    """Copy KEY=VALUE lines into `environ` without replacing keys already set.
+
+    A missing file is fine: the keys may already be in the environment.
+    Values are not printed.
+    """
+    file = Path(path)
+    if not file.is_file():
+        return
+    for raw in file.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key and key not in environ:
+            environ[key] = value
+
+
+def swing_models() -> list[str]:
+    """The six model calls a full swing run makes when evidence is public.
+
+    Nothing is due to score on this command, so the evaluator does not add a call.
+    The order is the order in the weekly runner: orchestrator, mechanism,
+    expectations, challenger twice, then the orchestrator again.
+    """
+    return [
+        MODELS["orchestrator"],
+        MODELS["mechanism-crude"],
+        MODELS["expectations"],
+        MODELS["challenger"],
+        MODELS["challenger"],
+        MODELS["orchestrator"],
+    ]
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    env_path: Path | str | None = None,
+    environ: dict[str, str] | None = None,
+    fetch_eia=fetch_eia,
+    fetch_cftc=fetch_cftc,
+    run_week=weekly_run,
+    client_factory=default_client,
+    now: datetime | None = None,
+) -> int:
+    """Fetch, save, and (unless --dry-run) judge one swing week. Returns a process code."""
+    parser = argparse.ArgumentParser(
+        description="Run one swing research pass. It saves evidence and may call a model. It never places an order."
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Save the latest evidence and skip every model call.",
+    )
+    parser.add_argument(
+        "--store",
+        default=str(ROOT / "store" / "research.db"),
+        help="SQLite file for evidence and forecasts.",
+    )
+    parser.add_argument("--question", default=QUESTION, help="The swing question the agents are asked.")
+    args = parser.parse_args(argv)
+
+    clock = now or datetime.now(timezone.utc)
+    if clock.tzinfo is None:
+        print("The clock must include a timezone.", file=sys.stderr)
+        return 1
+
+    values = os.environ if environ is None else environ
+    load_env_file(ROOT / ".env" if env_path is None else env_path, values)
+    api_key = values.get("EIA_API_KEY", "").strip()
+    if not api_key:
+        print("EIA_API_KEY is missing. Add it to .env.", file=sys.stderr)
+        return 1
+    token = values.get("CFTC_APP_TOKEN", "").strip() or None
+
+    try:
+        eia = fetch_eia(api_key=api_key, retrieved_at=clock)
+        cftc = fetch_cftc(retrieved_at=clock, app_token=token)
+    except (EiaError, CftcError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    with Store(args.store) as store:
+        saved, already = _save_new(store, [*eia.records, *cftc.records])
+        if args.dry_run:
+            print(_summary(
+                decision="not run",
+                reasons=["Dry run: evidence was saved and no model was called."],
+                cost=estimate_run_cost_usd([]),
+                saved=saved,
+                already=already,
+            ))
+            return 0
+
+        public = store.evidence_as_of(clock)
+        client = None
+        if public:
+            try:
+                client = client_factory()
+            except RuntimeError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+        result = run_week(
+            store=store,
+            as_of=clock,
+            client=client,
+            run_id=_run_id(clock),
+            now=clock,
+            question=args.question,
+            track="swing",
+        )
+        cost = estimate_run_cost_usd(swing_models() if public else [])
+        print(_summary(
+            decision=result.decision,
+            reasons=_reasons(result),
+            cost=cost,
+            saved=saved,
+            already=already,
+        ))
+    return 0
+
+
+def _save_new(store, records: list[dict]) -> tuple[int, int]:
+    saved = 0
+    already = 0
+    for record in records:
+        try:
+            store.append_evidence(record)
+        except StoreError as exc:
+            if "already stored" not in str(exc):
+                raise
+            already += 1
+        else:
+            saved += 1
+    return saved, already
+
+
+def _reasons(result) -> list[str]:
+    for message in reversed(result.messages):
+        if message.get("payload_type") == "decision":
+            reasons = message.get("payload", {}).get("reasons") or []
+            return [reason for reason in reasons if isinstance(reason, str)]
+    return []
+
+
+def _summary(*, decision: str, reasons: list[str], cost, saved: int, already: int) -> str:
+    lines = [
+        f"Decision: {decision}",
+        "Reasons:",
+    ]
+    if reasons:
+        lines.extend(f"- {reason}" for reason in reasons)
+    else:
+        lines.append("- No reasons were recorded.")
+    lines.append(f"Estimated model cost: ${cost}")
+    lines.append(_saved_line(saved, already))
+    return "\n".join(lines)
+
+
+def _saved_line(saved: int, already: int) -> str:
+    line = f"Saved {saved} evidence {_noun(saved)}."
+    if already:
+        verb = "was" if already == 1 else "were"
+        line += f" {already} evidence {_noun(already)} {verb} already in the store."
+    return line
+
+
+def _noun(count: int) -> str:
+    return "record" if count == 1 else "records"
+
+
+def _run_id(clock: datetime) -> str:
+    stamp = clock.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"run_{stamp}"
