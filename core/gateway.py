@@ -79,10 +79,22 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
+def _read_capped(response, max_bytes: int) -> bytes:
+    """Read at most max_bytes + 1 so an oversized body is spotted without buffering it all.
+
+    If the server promised more bytes (Content-Length) than arrived and we are under
+    the cap, the connection closed early: refuse the partial body.
+    """
+    body = response.read(max_bytes + 1)
+    remaining = getattr(response, "length", None)
+    if len(body) <= max_bytes and remaining:
+        raise GatewayBlocked(f"truncated response ({remaining} bytes missing)")
+    return body
+
+
 def _urllib_transport(url: str, timeout: float, max_bytes: int):
     with _OPENER.open(url, timeout=timeout) as r:  # https and host checked by Gateway.fetch
-        # Read one byte past the cap so an oversized body is detected without buffering it all.
-        return r.status, r.read(max_bytes + 1)
+        return r.status, _read_capped(r, max_bytes)
 
 
 class Gateway:
@@ -125,6 +137,8 @@ class Gateway:
             status, body = self.transport(url, self.timeout, self.max_bytes)
         except GatewayBlocked as exc:
             self._block(url, source_id, str(exc))
+        except Exception as exc:  # network errors can echo the URL, so redact before logging
+            self._block(url, source_id, redact(f"{type(exc).__name__}: {exc}"), "failed")
         if len(body) > self.max_bytes:
             self._block(url, source_id, "response too large", "quarantined")
         v = self.evaluator.check_response(req, body)
@@ -146,6 +160,7 @@ def load_allowlist(path: Path | str = ROOT / "config" / "network_allowlist.yaml"
     return dict(yaml.safe_load(Path(path).read_text())["http_sources"])
 
 
-def default_gateway(audit_path: Path | str = ROOT / "store" / "audit.jsonl", evaluator=None) -> Gateway:
+def default_gateway(audit_path: Path | str | None = None, evaluator=None) -> Gateway:
     """The gateway every fetcher uses unless a test passes its own reader."""
+    audit_path = audit_path or ROOT / "store" / "audit.jsonl"
     return Gateway(load_allowlist(), audit_path=audit_path, evaluator=evaluator)
