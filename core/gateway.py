@@ -111,3 +111,20 @@ class Gateway:
             self._block(url, source_id, v.reason, "quarantined")
         self._log(url, source_id, "allowed", status=status, nbytes=len(body))
         return body
+
+    def fetch_json(self, source_id: str, url: str):
+        return json.loads(self.fetch(source_id, url).decode("utf-8"))
+
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_allowlist(path: Path | str = ROOT / "config" / "network_allowlist.yaml") -> dict[str, str]:
+    import yaml
+    return dict(yaml.safe_load(Path(path).read_text())["http_sources"])
+
+
+def default_gateway(audit_path: Path | str = ROOT / "store" / "audit.jsonl", evaluator=None) -> Gateway:
+    """The gateway every fetcher uses unless a test passes its own reader."""
+    return Gateway(load_allowlist(), audit_path=audit_path, evaluator=evaluator)

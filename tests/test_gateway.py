@@ -64,3 +64,12 @@ def test_oversized_response_blocked(tmp_path):
 
 def test_redact():
     assert redact("https://h/p?api_key=abc&x=1&token=t") == "https://h/p?api_key=REDACTED&x=1&token=REDACTED"
+
+def test_default_gateway_reads_allowlist(tmp_path):
+    from core.gateway import default_gateway
+    g = default_gateway(audit_path=tmp_path / "a.jsonl")
+    assert g.allowlist["eia_api"] == "api.eia.gov" and "cftc_cot" in g.allowlist
+
+def test_fetch_json_decodes(tmp_path):
+    g = gw(tmp_path)
+    assert g.fetch_json("eia_api", "https://api.eia.gov/v2/x") == {"ok": 1}

@@ -18,10 +18,38 @@
 - Orchestrator, mechanism and base-rate agents updated; docs/HORIZONS.md.
 - Three position-track seasonal windows added as candidates.
 
-## 0.4.0 - 2026-12-06
+## 0.4.0 - 2026-12-05
+- steward/eia.py with tests: fetch weekly US crude stocks (PET.WCESTUS1.W) from
+  the EIA API and emit evidence records. Publication time is the following
+  Wednesday at 10:30 US Eastern; a caller can override that time when a holiday
+  moves the release. The API key is never stored on a record.
+- tzdata dependency so US Eastern time works on Windows as well as Linux.
+
+## 0.5.0 - 2026-12-05
+- steward/cftc.py with tests: fetch CFTC disaggregated futures-only positions for
+  NYMEX WTI (contract 067651) and emit one evidence record per published
+  position. Publication time is the Friday 15:30 US Eastern after the Tuesday
+  report date, with an override when a holiday moves the release.
+
+## 0.6.0 - 2026-12-05
+- store/sqlite.py with tests: append-only SQLite file for evidence, events, and
+  forecasts. The database rejects updates and deletes. An event status change
+  is a new snapshot that keeps the earlier history and adds to it.
+
+## 0.7.0 - 2026-12-05
+- run/weekly.py with tests: one weekly run of agents 01-06. The steward sends
+  only evidence published by the cutoff. The challenger answers before seeing
+  the mechanism contract. Gates in core/gates.py can stop a forecast. The
+  evaluator's Brier score comes from core/calcs.py. Model calls go through the
+  Anthropic Python SDK, with the key read from ANTHROPIC_API_KEY.
+
+## 0.5.0 - 2026-12-06
 - core/gateway.py: single network door (allowlist, HTTPS, evaluator plug-in for
   PHYLAX-NOUS, response quarantine, redacted audit log). Tests.
 - security/skills: 5 vendored skills from Anthropic-Cybersecurity-Skills (Apache-2.0);
   security/reviews template; .cursor/rules/security.mdc; review-file test.
 - tests/test_no_direct_network.py: build fails if any other file imports a
   network or LLM client. config/network_allowlist.yaml, docs/SECURITY_GATEWAY.md.
+- steward/eia.py and steward/cftc.py now fetch through core.gateway; model calls in
+  run/weekly.py go through core/llm.py (GuardedClient: evaluator check, reply
+  screen, audit log). Audit log at store/audit.jsonl (not committed).
