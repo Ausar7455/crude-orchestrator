@@ -28,6 +28,7 @@ ENDPOINT = "https://api.gdeltproject.org/api/v2/doc/doc"
 UNIT = "percent of monitored news articles"
 PAUSE_SECONDS = 6           # GDELT asks for no more than one request every 5 seconds
 BACKOFF_SECONDS = (15, 30, 60)
+MIN_DAYS = 8                # over one week -> daily resolution
 
 TERMS = {
     "red_sea_shipping": '"Red Sea" shipping',
@@ -50,7 +51,13 @@ def _stamp(moment: datetime) -> str:
 
 
 def request_url(query: str, *, end: datetime, days: int = 14) -> str:
-    """Daily timeline for the `days` full UTC days before `end` (more than a week gives daily steps)."""
+    """Daily timeline for the `days` full UTC days before `end`.
+
+    GDELT only returns one point per day for windows longer than a week; shorter
+    windows come back in 15-minute or hourly steps, so they are refused.
+    """
+    if days < MIN_DAYS:
+        raise GdeltError(f"days must be at least {MIN_DAYS} so GDELT returns daily steps")
     day_end = end.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     start = day_end - timedelta(days=days)
     return ENDPOINT + "?" + urlencode({
@@ -72,14 +79,20 @@ def records_from_payload(payload, *, term_id: str, query: str, retrieved_at: dat
     for point in points:
         raw_date = point.get("date") if isinstance(point, dict) else None
         try:
-            day = datetime.strptime(str(raw_date)[:8], "%Y%m%d").date()
+            stamp = str(raw_date)
+            day = datetime.strptime(stamp[:8], "%Y%m%d").date()
             value = float(point["value"])
         except (ValueError, TypeError, KeyError):
             result.rejected.append({"term": term_id, "point": point, "reason": "bad date or value"})
             continue
+        if len(stamp) > 8 and stamp[8:].strip("TZ") not in ("", "000000"):
+            result.rejected.append({"term": term_id, "point": point, "reason": "not a daily point"})
+            continue
         if day >= today:
             continue  # the day is not over yet
         record = _record(day, value, term_id, query, retrieved_at)
+        if record["published_at"] > record["retrieved_at"]:
+            continue  # not public yet at retrieval time
         errors = list(_VALIDATOR.iter_errors(record))
         if errors:
             result.rejected.append({"term": term_id, "point": point, "reason": errors[0].message})

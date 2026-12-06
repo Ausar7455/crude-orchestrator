@@ -94,3 +94,23 @@ def test_a_plain_text_error_page_is_an_issue():
 def test_requires_timezone_aware_time():
     with pytest.raises(GdeltError):
         fetch_news_volume(retrieved_at=datetime(2026, 12, 6), get_json=lambda u: {}, sleep=lambda s: None)
+
+
+def test_yesterday_is_withheld_until_its_publication_time():
+    early = datetime(2026, 12, 6, 0, 30, tzinfo=timezone.utc)
+    p = timeline(("20261204T000000Z", 0.1), ("20261205T000000Z", 0.2))
+    days = [r["observation_period"]["start"] for r in
+            records_from_payload(p, term_id="houthi", query="Houthi", retrieved_at=early).records]
+    assert days == ["2026-12-04"]  # Dec 5 becomes public at 01:00 UTC on Dec 6
+
+
+def test_windows_too_short_for_daily_steps_are_refused():
+    with pytest.raises(GdeltError):
+        request_url("Houthi", end=RETRIEVED_AT, days=7)
+
+
+def test_sub_daily_points_are_rejected_not_merged():
+    p = timeline(("20261204T000000Z", 0.1), ("20261204T001500Z", 0.2), ("20261204T010000Z", 0.3))
+    r = records_from_payload(p, term_id="houthi", query="Houthi", retrieved_at=RETRIEVED_AT)
+    assert [x["value"] for x in r.records] == [0.1]
+    assert len(r.rejected) == 2
