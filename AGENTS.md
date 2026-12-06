@@ -4,7 +4,9 @@ Read this before changing anything in this repository.
 
 ## What this project is
 A research system for crude oil and refined-product futures (CL, HO, RB; Brent as
-reference). Forecast horizon 2 to 10 days. It produces scored research forecasts.
+reference). Two forecast tracks, scored separately: swing (2 to 10 calendar days)
+and position (17 to 120 calendar days); see docs/HORIZONS.md. It produces scored
+research forecasts.
 It never places orders and never holds broker credentials with trading rights.
 
 ## Rules

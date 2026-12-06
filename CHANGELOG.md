@@ -11,3 +11,9 @@
   Brier, binomial luck check.
 - config/seasonal_windows.yaml: spring long window (candidate), early-December
   short (retired). docs/SEASONALS.md.
+
+## 0.3.0 - 2026-12-06
+- Second forecast track: position (17-120 calendar days) alongside swing (2-10).
+  forecast.schema.json requires `track` and enforces each track's range (tests added).
+- Orchestrator, mechanism and base-rate agents updated; docs/HORIZONS.md.
+- Three position-track seasonal windows added as candidates.

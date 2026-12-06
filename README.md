@@ -19,7 +19,9 @@ Decisions: rejected, insufficient evidence, monitor, or ready for paper evaluati
 
 ## Scope (v0.1)
 - Markets: WTI crude (CL), heating oil (HO), gasoline (RBOB); Brent as reference
-- Horizon: 2 to 10 days, each forecast tied to a scheduled release (EIA weekly, CFTC)
+- Two horizons, scored separately (see [docs/HORIZONS.md](docs/HORIZONS.md)):
+  - Swing, 2 to 10 days: fast links, tied to weekly releases (EIA weekly, CFTC)
+  - Position, 17 to 120 days: the structural thesis and seasonal windows, tied to monthly releases
 - Data: free official sources (EIA, CFTC, FRED, JODI)
 - Score: Brier score versus a base-rate baseline and a single-agent baseline
 

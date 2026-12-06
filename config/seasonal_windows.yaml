@@ -11,6 +11,7 @@
 
 windows:
   - id: cl_spring_long
+    track: position               # 18 calendar days
     direction: long
     contract_months: [N, Q, U]     # July, August, September contracts
     entry: "03-15"
@@ -26,6 +27,7 @@ windows:
     status: candidate              # candidate -> tested -> retired
 
   - id: cl_early_december_short
+    track: swing
     direction: short
     contract_months: [F, H]
     entry: "12-05"
@@ -37,3 +39,50 @@ windows:
       Year-end crude stock drawdowns for Texas/Louisiana ad valorem taxes are a
       known December inventory effect, but the price window shows no edge.
     status: retired                # coin flip out of sample
+
+  # Position-track windows from the owner's backtest, recomputed here.
+  # Drift baseline for these holding lengths: about 50-52% of windows rose.
+  - id: cl_winter_long
+    track: position
+    direction: long
+    contract_months: [M]           # June contract (next year)
+    entry: "12-18"
+    exit: "03-07"                  # 79 calendar days
+    win_rate: 0.72                 # n = 43
+    win_rate_2012_2026: 0.71
+    walk_forward_brier: 0.208      # 33 tested years
+    mean_pct: 6.7
+    worst_pct: -46.4               # risk gate must account for this
+    candidate_mechanism: >
+      Winter heating demand plus refinery restarts after year-end; year-end
+      tax-driven Gulf Coast stock draws in December reverse into early-year demand.
+    status: candidate
+
+  - id: cl_autumn_short
+    track: position
+    direction: short
+    contract_months: [Q]           # August contract (next year)
+    entry: "10-10"
+    exit: "11-28"                  # 49 calendar days
+    win_rate: 0.72                 # n = 43
+    win_rate_2012_2026: 0.80
+    walk_forward_brier: 0.222
+    mean_pct: 3.0
+    worst_pct: -13.2
+    candidate_mechanism: >
+      Autumn refinery maintenance cuts crude runs, so crude stocks build after
+      the end of driving season.
+    status: candidate
+
+  - id: cl_spring_long_extended
+    track: position
+    direction: long
+    contract_months: [U]           # September contract
+    entry: "03-15"
+    exit: "04-13"                  # 29 calendar days
+    win_rate: 0.73                 # n = 44
+    walk_forward_brier: 0.204
+    mean_pct: 4.0
+    worst_pct: -9.9
+    candidate_mechanism: Same as cl_spring_long; overlaps it, so it is not a separate test.
+    status: candidate

@@ -20,8 +20,12 @@ Rules:
 - Start with transactions: who buys, who sells, what quantity, how financed,
   what changed their incentive. Include paper participants where relevant.
 - Distinguish announced, estimated and realized flows; crude from products.
-- At a 2-10 day horizon, forecast fast links (calendar spreads, Brent-WTI,
+- Swing track (2-10 days): forecast fast links (calendar spreads, Brent-WTI,
   cracks, next EIA print versus consensus), not slow inventory effects.
+- Position track (17-120 days): forecast slow links (inventory trend versus the
+  5-year range, curve shape, freight-driven regional spreads, seasonal windows
+  with a checked mechanism). Name the contract so it does not expire before the
+  forecast resolves.
 - All arithmetic through calc; cite record ids for every fact.
 Return an evidence contract. Missing disconfirming observations or kill criteria
 means the orchestrator will reject it.

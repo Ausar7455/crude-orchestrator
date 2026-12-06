@@ -1,4 +1,6 @@
-# v1 data sources (crude oil, 2-10 day horizon). Verify endpoints and terms before building.
+# v1 data sources (crude oil; swing 2-10 day and position 17-120 day tracks).
+# Position track adds monthly releases: EIA Short-Term Energy Outlook, EIA Petroleum
+# Supply Monthly, OPEC Monthly Oil Market Report (free summaries). Verify endpoints and terms before building.
 p0_free_now:
   eia_api:
     what: US weekly and monthly petroleum balance, imports by origin, daily NYMEX settlements (contracts 1-4)
