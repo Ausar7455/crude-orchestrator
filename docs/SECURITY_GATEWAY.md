@@ -16,6 +16,12 @@ instruction-like text are quarantined, not passed to agents.
 | No other file can reach the network or an LLM directly | tests/test_no_direct_network.py (fails CI) |
 | MCP servers listed with a review status | config/network_allowlist.yaml + tests/test_allowlist.py |
 
+## Reviewing a new source or MCP server
+1. Ask Cursor: "Use security/skills/auditing-mcp-servers-for-tool-poisoning to review
+   the <name> MCP server, then fill in security/reviews/<name>.md from TEMPLATE.md."
+2. Read the review. If you agree, set status: approved in config/network_allowlist.yaml.
+   The tests refuse an approved server without a review file.
+
 ## Plugging in PHYLAX-NOUS
 PHYLAX-NOUS becomes the evaluator: any object with
 `check_request(req) -> Verdict` and `check_response(req, body) -> Verdict`.

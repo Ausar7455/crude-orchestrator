@@ -14,3 +14,17 @@ def test_mcp_servers_are_https_and_have_review_status():
         assert s["status"] in {"pending", "approved", "revoked"}, name
         if s["status"] == "approved":
             assert s["reviewed_by"] not in (None, "pending") and s["reviewed_on"], name
+
+ROOT = Path(__file__).parents[1]
+
+def test_approved_mcp_servers_have_a_review_file():
+    for name, s in CFG["mcp_servers"].items():
+        if s["status"] == "approved":
+            assert (ROOT / "security" / "reviews" / f"{name}.md").exists(), f"missing review for {name}"
+
+def test_security_skills_are_present():
+    skills = ROOT / "security" / "skills"
+    for s in ["auditing-mcp-servers-for-tool-poisoning", "detecting-indirect-prompt-injection",
+              "implementing-api-key-security-controls", "implementing-llm-guardrails-for-security",
+              "implementing-api-schema-validation-security"]:
+        assert (skills / s / "SKILL.md").exists(), s

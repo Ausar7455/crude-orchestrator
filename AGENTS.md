@@ -26,7 +26,8 @@ It never places orders and never holds broker credentials with trading rights.
    requests, httpx, urllib.request, socket, anthropic, openai or an MCP client
    anywhere else; tests/test_no_direct_network.py fails the build if you do.
    New sources and MCP servers are added only to config/network_allowlist.yaml,
-   with the owner's approval and a security review (PHYLAX-NOUS).
+   with the owner's approval and a written review in security/reviews/<id>.md made
+   with the skills in security/skills/ (and PHYLAX-NOUS once connected).
 9. Keep changes small and explain them in plain language in the pull request;
    the owner is learning Python and reviews by reading the explanation.
 
@@ -37,3 +38,4 @@ It never places orders and never holds broker credentials with trading rights.
 - core/       tier-1 deterministic code (tested)
 - tests/      pytest tests
 - docs/       plain-language guides
+- security/   vendored security skills and connector reviews

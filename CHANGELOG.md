@@ -21,5 +21,7 @@
 ## 0.4.0 - 2026-12-06
 - core/gateway.py: single network door (allowlist, HTTPS, evaluator plug-in for
   PHYLAX-NOUS, response quarantine, redacted audit log). Tests.
+- security/skills: 5 vendored skills from Anthropic-Cybersecurity-Skills (Apache-2.0);
+  security/reviews template; .cursor/rules/security.mdc; review-file test.
 - tests/test_no_direct_network.py: build fails if any other file imports a
   network or LLM client. config/network_allowlist.yaml, docs/SECURITY_GATEWAY.md.
