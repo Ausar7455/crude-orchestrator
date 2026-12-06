@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "forecast.schema.json",
+  "title": "Forecast record",
+  "description": "Immutable once logged. Corrections are new records; the original is never edited.",
+  "type": "object",
+  "required": ["forecast_id", "logged_at", "as_of", "statement", "event_definition", "probability", "resolves_on", "resolution_source", "horizon_days", "status"],
+  "properties": {
+    "forecast_id": {"type": "string", "pattern": "^fc_[A-Za-z0-9_]+$"},
+    "logged_at": {"type": "string", "format": "date-time"},
+    "as_of": {"type": "string", "format": "date-time"},
+    "statement": {"type": "string", "examples": ["CL M1-M2 spread settles above +0.40 USD/bbl on 2027-01-20"]},
+    "event_definition": {"type": "object", "required": ["series_id", "operator", "threshold", "unit"], "properties": {"series_id": {"type": "string"}, "operator": {"enum": [">", ">=", "<", "<=", "between"]}, "threshold": {}, "unit": {"type": "string"}}},
+    "probability": {"type": "number", "minimum": 0.01, "maximum": 0.99},
+    "baseline_probability": {"type": "number", "description": "Base-rate agent's probability for the same event"},
+    "single_agent_probability": {"type": "number", "description": "Single-Claude baseline for the same event and cutoff"},
+    "horizon_days": {"type": "integer", "minimum": 2, "maximum": 10},
+    "resolves_on": {"type": "string", "format": "date"},
+    "resolution_source": {"type": "string", "examples": ["EIA weekly petroleum status report", "EIA NYMEX daily settlement"]},
+    "status": {"enum": ["open", "resolved_true", "resolved_false", "void"]},
+    "research_status": {"enum": ["rejected", "insufficient_evidence", "monitor", "ready_for_paper_evaluation"]},
+    "evidence_contracts": {"type": "array", "items": {"type": "string"}},
+    "spec_version": {"type": "string"}
+  }
+}

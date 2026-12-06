@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evidence_contract.schema.json",
+  "title": "Evidence contract",
+  "description": "What every specialist returns. Missing disconfirming observations or kill criteria = rejected by the orchestrator.",
+  "type": "object",
+  "required": ["contract_id", "agent", "question", "as_of", "claim_type", "facts", "mechanism", "competing_explanations", "disconfirming_observations", "kill_criteria", "confidence_basis", "missing_information"],
+  "properties": {
+    "contract_id": {"type": "string"},
+    "agent": {"type": "string"},
+    "question": {"type": "string"},
+    "as_of": {"type": "string", "format": "date-time"},
+    "claim_type": {"enum": ["forecast", "explanation", "risk_scenario"]},
+    "facts": {"type": "array", "items": {"type": "object", "required": ["text", "records"], "properties": {"text": {"type": "string"}, "records": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}},
+    "calculations": {"type": "array", "items": {"type": "object", "required": ["name", "code_ref", "result"], "properties": {"name": {"type": "string"}, "code_ref": {"type": "string"}, "result": {}}}},
+    "inferences": {"type": "array", "items": {"type": "object", "required": ["text", "based_on"], "properties": {"text": {"type": "string"}, "based_on": {"type": "array", "items": {"type": "string"}}}}},
+    "transactions": {"type": "array", "items": {"type": "object", "properties": {"buyer": {"type": "string"}, "seller": {"type": "string"}, "quantity": {"type": "string"}, "financing": {"type": "string"}, "changed_by": {"type": "string"}}}},
+    "mechanism": {"type": "object", "required": ["library_id", "chain"], "properties": {"library_id": {"type": ["string", "null"]}, "chain": {"type": "array", "items": {"type": "string"}}}},
+    "assumptions": {"type": "array", "items": {"type": "string"}},
+    "competing_explanations": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "forecast": {"$ref": "forecast.schema.json"},
+    "conditions_required": {"type": "array", "items": {"type": "string"}},
+    "disconfirming_observations": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "kill_criteria": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "confidence_basis": {"type": "string"},
+    "missing_information": {"type": "array", "items": {"type": "string"}},
+    "ignorance_type": {"enum": ["missing_data", "unpredictable_enforcement", "uncertain_private_response", "none"]},
+    "provenance_independence": {"type": "string", "description": "How many facts share an origin"}
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evidence_record.schema.json",
+  "title": "Evidence record",
+  "description": "One validated observation, written only by the data steward. Append-only; a revision is a new record pointing at the old one.",
+  "type": "object",
+  "required": ["record_id", "source", "series_id", "observation_type", "value", "unit", "observation_period", "published_at", "retrieved_at", "vintage", "quality_flags"],
+  "properties": {
+    "record_id": {"type": "string", "pattern": "^ev_[A-Za-z0-9_]+$"},
+    "source": {"type": "string", "examples": ["EIA", "CFTC", "JODI", "FRED", "OFAC", "OPEC"]},
+    "source_url": {"type": "string"},
+    "series_id": {"type": "string", "examples": ["PET.WCESTUS1.W"]},
+    "observation_type": {"enum": ["transaction", "flow", "stock", "position", "price", "quantity", "estimate", "document"]},
+    "value": {"type": ["number", "string", "null"]},
+    "unit": {"type": "string", "examples": ["thousand barrels", "thousand b/d", "USD/bbl", "USD/gal", "contracts"]},
+    "currency": {"type": "string"},
+    "geography": {"type": "string"},
+    "observation_period": {
+      "type": "object",
+      "required": ["start", "end"],
+      "properties": {"start": {"type": "string", "format": "date"}, "end": {"type": "string", "format": "date"}}
+    },
+    "published_at": {"type": "string", "format": "date-time", "description": "When the value first became public. Point-in-time filters use this."},
+    "retrieved_at": {"type": "string", "format": "date-time"},
+    "vintage": {"type": "string", "description": "first_release, revision_N, or monthly_final"},
+    "supersedes": {"type": ["string", "null"]},
+    "contract": {
+      "type": ["object", "null"],
+      "description": "Required for futures prices and positions",
+      "properties": {
+        "exchange": {"type": "string"},
+        "root": {"type": "string", "examples": ["CL", "HO", "RB"]},
+        "contract_month": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"},
+        "last_trade_date": {"type": "string", "format": "date"},
+        "continuous": {"type": "boolean"},
+        "roll_method": {"type": ["string", "null"]}
+      }
+    },
+    "transformations": {"type": "array", "items": {"type": "string"}},
+    "quality_flags": {"type": "array", "items": {"enum": ["ok", "stale", "revised", "imputed", "roll_jump", "large_balancing_item", "unit_converted", "coverage_gap", "unverified_source"]}}
+  }
+}

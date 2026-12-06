@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lesson_card.schema.json",
+  "title": "Lesson card",
+  "description": "Written by the librarian after a forecast resolves. Feeds the knowledge base and Donte's mentor sessions.",
+  "type": "object",
+  "required": ["lesson_id", "forecast_id", "outcome", "error_class", "concepts", "plain_language_lesson", "mastery_question"],
+  "properties": {
+    "lesson_id": {"type": "string"},
+    "forecast_id": {"type": "string"},
+    "outcome": {"enum": ["hit", "miss", "void"]},
+    "brier": {"type": "number"},
+    "error_class": {"enum": ["none", "data", "timing", "mechanism", "expectations", "counterforce", "calibration", "implementation", "communication", "sound_forecast_did_not_happen"]},
+    "concepts": {"type": "array", "items": {"type": "string"}, "description": "Concept-card ids, e.g. backwardation, crack_spread_321"},
+    "plain_language_lesson": {"type": "string"},
+    "analogy": {"type": "string"},
+    "mastery_question": {"type": "string"},
+    "proposed_rule_change": {"type": ["string", "null"], "description": "Candidate only; needs Donte's approval"}
+  }
+}

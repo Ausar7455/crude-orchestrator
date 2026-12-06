@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "event.schema.json",
+  "title": "Event ledger entry",
+  "type": "object",
+  "required": ["event_id", "title", "instrument", "status", "disruption_type", "primary_sources", "history"],
+  "properties": {
+    "event_id": {"type": "string", "pattern": "^evt_[0-9]{4}_[0-9]{3,}$"},
+    "title": {"type": "string"},
+    "jurisdictions": {"type": "array", "items": {"type": "string"}},
+    "entities": {"type": "array", "items": {"type": "string"}},
+    "instrument": {"enum": ["tariff", "quota", "ban", "export_control", "sanction", "price_cap", "production_quota", "inspection", "physical_attack", "outage", "other"]},
+    "status": {"enum": ["rumored", "proposed", "enacted", "effective", "enforced", "amended", "suspended", "revoked"]},
+    "announced_at": {"type": ["string", "null"], "format": "date-time"},
+    "effective_at": {"type": ["string", "null"], "format": "date-time"},
+    "enforcement": {"enum": ["unknown", "partial", "full"]},
+    "covered": {"type": "array", "items": {"type": "string"}},
+    "exemptions": {"type": "array", "items": {"type": "string"}},
+    "disruption_type": {"enum": ["lost", "delayed", "rerouted", "relabeled", "none", "unknown"]},
+    "expected_lags": {"type": "object", "additionalProperties": {"type": "string"}},
+    "primary_sources": {"type": "array", "items": {"type": "string", "description": "evidence record ids"}},
+    "unresolved_questions": {"type": "array", "items": {"type": "string"}},
+    "history": {
+      "type": "array",
+      "description": "Append-only status changes",
+      "items": {
+        "type": "object",
+        "required": ["at", "status", "source_record"],
+        "properties": {"at": {"type": "string", "format": "date-time"}, "status": {"type": "string"}, "source_record": {"type": "string"}}
+      }
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"status": {"not": {"const": "rumored"}}}}, "then": {"properties": {"primary_sources": {"minItems": 1}}}}
+  ]
+}

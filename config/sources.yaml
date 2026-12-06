@@ -1,0 +1,42 @@
+# v1 data sources (crude oil, 2-10 day horizon). Verify endpoints and terms before building.
+p0_free_now:
+  eia_api:
+    what: US weekly and monthly petroleum balance, imports by origin, daily NYMEX settlements (contracts 1-4)
+    access: REST API v2, https://api.eia.gov/v2/ , free key (env EIA_API_KEY)
+    example_series: [PET.WCESTUS1.W (crude stocks ex-SPR), PET.RCLC1.D (WTI contract 1)]
+    cadence: weekly report Wed 10:30 ET (shifted on holidays); daily prices
+    cost: free
+  cftc_cot:
+    what: Commitments of Traders, disaggregated (producer/merchant, swap dealers, managed money)
+    access: CFTC Public Reporting Environment (Socrata API), https://publicreporting.cftc.gov , no key needed (app token optional)
+    cadence: Tuesday positions released Friday 3:30 ET
+    cost: free (replaces the FMP Premium requirement)
+  fred_mcp:
+    what: rates, dollar index, breakevens, Brent and WTI spot, as-of dates on responses
+    access: official St. Louis Fed MCP connector, https://mcp.stlouisfed.org , free account
+    cost: free
+  jodi_oil:
+    what: monthly country oil balances
+    access: downloads, https://www.jodidata.org/oil/
+    cadence: monthly, about two months late
+    cost: free
+  primary_documents:
+    what: OFAC/EU sanctions notices, OPEC+ statements, government orders
+    access: official websites; stored as evidence records of type "document"
+    cost: free
+p1_low_cost_when_needed:
+  per_contract_futures_history:
+    what: daily settlements, volume and open interest by contract month (CL, HO, RB), for clean backtests
+    options:
+      - databento: historical data pay-as-you-go; live CME data plans from 179 USD/month (Standard plan, announced April 2025)
+      - broker_feed: IBKR non-professional US futures value bundle, about 10 USD/month (waived with 30 USD+ monthly commissions)
+  paper_broker:
+    what: paper account for "ready for paper evaluation" forecasts, later
+    options: [Interactive Brokers paper account, others to compare]
+p2_prove_value_first:
+  vessel_tracking: {what: tanker flows and rerouting, cost: enterprise contracts, quote-based}
+  rystad_energy: {what: energy market databases, access: Claude connector directory, cost: paid subscription}
+  weather: {what: Gulf hurricane risk Jun-Nov, access: Claude connector directory (Vaisala Xweather, AccuWeather)}
+not_needed_v1:
+  - FMP Premium (CFTC is free directly)
+  - equity fundamentals connectors (FactSet, Financial Datasets) - crude scope
