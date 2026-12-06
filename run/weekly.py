@@ -24,7 +24,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
 from core.calcs import brier_score
-from core.gates import citation_problems, has_expectations_gap
+from core.gates import citation_problems, decision_without_gap, has_expectations_gap
 from store import StoreError
 
 SPEC_VERSION = "2026.12.1"
@@ -332,8 +332,9 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
     logged = None
 
     if not has_expectations_gap(note):
-        final = "monitor"
-        reasons.append("The expectations note has no one-sentence gap, so the decision is monitor.")
+        final = decision_without_gap(model_decision)
+        if final != model_decision:
+            reasons.append("The expectations note has no one-sentence gap, so the decision is monitor.")
         gate_2 = "fail"
     else:
         gate_2 = "pass"

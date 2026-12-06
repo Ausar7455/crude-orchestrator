@@ -37,3 +37,16 @@ def has_expectations_gap(note: dict) -> bool:
     """True when the expectations note states a non-empty one-sentence gap."""
     gap = note.get("gap")
     return isinstance(gap, str) and bool(gap.strip())
+
+
+def decision_without_gap(model_decision: str) -> str:
+    """The decision to use when the expectations note has no gap (gate 2 failed).
+
+    Without a gap there is nothing the market has missed, so a forecast is not
+    ready: ready_for_paper_evaluation becomes monitor. A stricter decision
+    (insufficient_evidence, rejected) is kept as it is; a missing gap can only
+    make a decision stricter, never softer.
+    """
+    if model_decision == "ready_for_paper_evaluation":
+        return "monitor"
+    return model_decision

@@ -516,3 +516,17 @@ def test_a_task_without_a_stopping_rule_is_rejected_before_the_mechanism_call(tm
     assert len(client.calls) == 1
     [line] = read_rejected(rejected)
     assert line["agent"] == "orchestrator"
+
+
+@pytest.mark.parametrize("model_says", ["insufficient_evidence", "rejected"])
+def test_no_gap_keeps_a_stricter_model_decision(tmp_path, model_says):
+    replies = happy_replies(gap=None)
+    replies[5] = json.dumps(decision(name=model_says))
+    result, stored = run(tmp_path, Scripted(replies))
+
+    assert result.decision == model_says
+    assert stored == []
+    payload = next(message for message in result.messages if message["payload_type"] == "decision")["payload"]
+    assert payload["gate_2"] == "fail"
+    assert payload["model_decision"] == model_says
+    assert not any("so the decision is monitor" in reason for reason in payload["reasons"])

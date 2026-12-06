@@ -1,5 +1,5 @@
 """Tests for the deterministic gates. Written before the weekly run used them."""
-from core.gates import citation_problems, has_expectations_gap
+from core.gates import citation_problems, decision_without_gap, has_expectations_gap
 
 
 def _record(record_id="ev_stocks", flags=None):
@@ -29,3 +29,15 @@ def test_expectations_gap_must_be_a_real_sentence():
     assert has_expectations_gap({"gap": "Stocks are high versus the curve."})
     assert not has_expectations_gap({"gap": "   "})
     assert not has_expectations_gap({})
+
+
+def test_no_gap_lowers_a_ready_decision_to_monitor():
+    assert decision_without_gap("ready_for_paper_evaluation") == "monitor"
+    assert decision_without_gap("monitor") == "monitor"
+
+
+def test_no_gap_never_raises_a_stricter_decision():
+    # Live run 2026-12-06: the orchestrator said insufficient_evidence and the
+    # old rule printed monitor. A missing gap can only make a decision stricter.
+    assert decision_without_gap("insufficient_evidence") == "insufficient_evidence"
+    assert decision_without_gap("rejected") == "rejected"
