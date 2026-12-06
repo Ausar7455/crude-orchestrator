@@ -118,8 +118,13 @@ def main(
         print(str(exc), file=sys.stderr)
         return 1
 
+    problems = _fetch_problems("EIA", eia) + _fetch_problems("CFTC", cftc)
     with Store(args.store) as store:
         saved, already = _save_new(store, [*eia.records, *cftc.records])
+        if problems:
+            for line in problems:
+                print(line, file=sys.stderr)
+            return 1
         if args.dry_run:
             print(_summary(
                 decision="not run",
@@ -156,6 +161,27 @@ def main(
             already=already,
         ))
     return 0
+
+
+def _fetch_problems(source: str, result) -> list[str]:
+    """Explain an empty download, a rejected row, or an open issue. Empty means none."""
+    lines = []
+    if not result.records:
+        lines.append(f"{source} returned no records.")
+    for issue in result.open_issues:
+        lines.append(f"{source}: {issue}")
+    for row in result.rejected:
+        if isinstance(row, dict):
+            period = row.get("period")
+            reason = row.get("reason") or "row was rejected"
+        else:
+            period = None
+            reason = str(row)
+        if period:
+            lines.append(f"{source} rejected {period}: {reason}")
+        else:
+            lines.append(f"{source} rejected a row: {reason}")
+    return lines
 
 
 def _save_new(store, records: list[dict]) -> tuple[int, int]:
