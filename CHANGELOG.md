@@ -86,3 +86,8 @@
   because the expectations agent was never told the gap goes in a field named
   `gap`. An empty or null `gap` is still valid and still means monitor.
   Tests in tests/test_reply_schemas.py and tests/test_weekly.py.
+- Fix: with no expectations gap, the weekly run turned every decision into
+  monitor, even a stricter insufficient_evidence or rejected. New
+  core.gates.decision_without_gap: only ready_for_paper_evaluation is lowered
+  to monitor; stricter decisions are kept. Tests in tests/test_gates.py and
+  tests/test_weekly.py.
