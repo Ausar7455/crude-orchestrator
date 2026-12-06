@@ -17,3 +17,10 @@
   forecast.schema.json requires `track` and enforces each track's range (tests added).
 - Orchestrator, mechanism and base-rate agents updated; docs/HORIZONS.md.
 - Three position-track seasonal windows added as candidates.
+
+## 0.4.0 - 2026-12-05
+- steward/eia.py with tests: fetch weekly US crude stocks (PET.WCESTUS1.W) from
+  the EIA API and emit evidence records. Publication time is the following
+  Wednesday at 10:30 US Eastern; a caller can override that time when a holiday
+  moves the release. The API key is never stored on a record.
+- tzdata dependency so US Eastern time works on Windows as well as Linux.
