@@ -16,7 +16,6 @@ is optional. When one is used it stays off the stored record.
 from __future__ import annotations
 
 import json
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -162,9 +161,10 @@ def _url(length: int | None, app_token: str | None) -> str:
 
 
 def _default_get_json(url: str) -> object:
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.loads(response.read().decode("utf-8"))
+    # All network traffic goes through the security gateway (AGENTS.md rule 8).
+    from core.gateway import default_gateway
+
+    return default_gateway().fetch_json("cftc_cot", url)
 
 
 def _row_to_records(

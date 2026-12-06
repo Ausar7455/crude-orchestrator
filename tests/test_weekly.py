@@ -347,5 +347,8 @@ def test_default_client_passes_the_key_to_the_sdk(monkeypatch):
     module.Anthropic = FakeAnthropic
     monkeypatch.setitem(sys.modules, "anthropic", module)
     client = default_client()
-    assert isinstance(client, FakeAnthropic)
+    from core.llm import GuardedClient
+
+    assert isinstance(client, GuardedClient)
+    assert isinstance(client.inner, FakeAnthropic)
     assert captured["api_key"] == "sk-test-value"

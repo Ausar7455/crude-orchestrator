@@ -1,0 +1,15 @@
+# The passenger list for core/gateway.py. Anything not here cannot be called.
+# Adding a line is a rule change: the owner approves it in a pull request after
+# the security evaluator (PHYLAX-NOUS) has reviewed the source.
+http_sources:
+  eia_api: api.eia.gov
+  cftc_cot: publicreporting.cftc.gov
+  anthropic_api: api.anthropic.com      # used only through core/llm.py (not built yet)
+
+mcp_servers:
+  # name: {url, reviewed_by, reviewed_on, status}
+  fred:
+    url: https://mcp.stlouisfed.org
+    reviewed_by: pending                # PHYLAX-NOUS review not yet run
+    reviewed_on: null
+    status: pending                     # pending -> approved -> revoked

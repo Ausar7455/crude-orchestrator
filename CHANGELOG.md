@@ -42,3 +42,14 @@
   the mechanism contract. Gates in core/gates.py can stop a forecast. The
   evaluator's Brier score comes from core/calcs.py. Model calls go through the
   Anthropic Python SDK, with the key read from ANTHROPIC_API_KEY.
+
+## 0.5.0 - 2026-12-06
+- core/gateway.py: single network door (allowlist, HTTPS, evaluator plug-in for
+  PHYLAX-NOUS, response quarantine, redacted audit log). Tests.
+- security/skills: 5 vendored skills from Anthropic-Cybersecurity-Skills (Apache-2.0);
+  security/reviews template; .cursor/rules/security.mdc; review-file test.
+- tests/test_no_direct_network.py: build fails if any other file imports a
+  network or LLM client. config/network_allowlist.yaml, docs/SECURITY_GATEWAY.md.
+- steward/eia.py and steward/cftc.py now fetch through core.gateway; model calls in
+  run/weekly.py go through core/llm.py (GuardedClient: evaluator check, reply
+  screen, audit log). Audit log at store/audit.jsonl (not committed).

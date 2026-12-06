@@ -15,7 +15,6 @@ does not run here.
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -104,13 +103,13 @@ def load_agent(name: str) -> AgentSpec:
 
 
 def default_client():
-    """Anthropic client. The key is read from ANTHROPIC_API_KEY and never logged."""
-    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    if not key:
-        raise RuntimeError("ANTHROPIC_API_KEY is missing")
-    import anthropic
+    """Anthropic client behind the security gateway (core/llm.py).
 
-    return anthropic.Anthropic(api_key=key)
+    The key is read from ANTHROPIC_API_KEY and never logged.
+    """
+    from core.llm import default_client as guarded_client
+
+    return guarded_client()
 
 
 def weekly_run(
