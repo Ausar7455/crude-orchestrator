@@ -97,10 +97,10 @@ def test_missing_env_file_leaves_the_environment_alone(tmp_path):
 
 def test_builtin_fetchers_are_the_stewards_that_use_the_gateway():
     from steward.cftc import fetch_crude_oil_cot
-    from steward.eia import fetch_weekly_crude_stocks
+    from steward.eia import fetch_weekly_crude_balance
     from run.main import fetch_cftc, fetch_eia
 
-    assert fetch_eia is fetch_weekly_crude_stocks
+    assert fetch_eia is fetch_weekly_crude_balance
     assert fetch_cftc is fetch_crude_oil_cot
 
 

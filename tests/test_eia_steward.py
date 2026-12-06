@@ -347,3 +347,109 @@ def test_default_reader_hides_the_key_when_the_connection_fails(monkeypatch, tmp
     with pytest.raises(EiaError) as exc:
         fetch_weekly_crude_stocks(api_key="SECRETKEY123", retrieved_at=RETRIEVED_AT)
     assert "SECRETKEY123" not in str(exc.value)
+
+
+# --- Weekly crude balance: stocks plus the flows that move them -----------------
+
+from steward.eia import BALANCE_SERIES, balance_source_url, fetch_weekly_crude_balance
+
+
+def balance_rows(period="2026-11-27"):
+    return [
+        {"period": period, "series": "WCESTUS1", "value": "422194", "units": "MBBL"},
+        {"period": period, "series": "WCRFPUS2", "value": "14088", "units": "MBBL/D"},
+        {"period": period, "series": "WCRIMUS2", "value": "5704", "units": "MBBL/D"},
+        {"period": period, "series": "WCREXUS2", "value": "3722", "units": "MBBL/D"},
+        {"period": period, "series": "WCRRIUS2", "value": "17405", "units": "MBBL/D"},
+    ]
+
+
+def fetch_balance(rows, **kwargs):
+    seen = []
+
+    def get_json(url):
+        seen.append(url)
+        return payload(*rows)
+
+    result = fetch_weekly_crude_balance(
+        api_key="SECRETKEY123", retrieved_at=RETRIEVED_AT, get_json=get_json, **kwargs
+    )
+    return result, seen
+
+
+def test_balance_covers_stocks_production_imports_exports_and_refinery_runs():
+    assert BALANCE_SERIES == ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2")
+
+
+def test_one_week_of_the_balance_gives_five_valid_records():
+    result, _ = fetch_balance(balance_rows())
+    assert result.rejected == []
+    assert result.open_issues == []
+    by_series = {record["series_id"]: record for record in result.records}
+    assert set(by_series) == {f"PET.{code}.W" for code in BALANCE_SERIES}
+    assert all(VALIDATOR.is_valid(record) for record in result.records)
+
+    stocks = by_series["PET.WCESTUS1.W"]
+    assert stocks["record_id"] == "ev_PET_WCESTUS1_W_20261127_first_release"
+    assert stocks["observation_type"] == "stock"
+    assert stocks["unit"] == "thousand barrels"
+
+    runs = by_series["PET.WCRRIUS2.W"]
+    assert runs["record_id"] == "ev_PET_WCRRIUS2_W_20261127_first_release"
+    assert runs["observation_type"] == "flow"
+    assert runs["unit"] == "thousand b/d"
+    assert runs["value"] == 17405
+    # Flows come out in the same Wednesday 10:30 Eastern report as stocks.
+    assert runs["published_at"] == "2026-12-02T15:30:00Z"
+    assert runs["source_url"] == balance_source_url()
+
+
+def test_balance_asks_for_every_series_and_enough_rows_for_the_weeks():
+    _, seen = fetch_balance(balance_rows(), weeks=4)
+    query = parse_qs(urlsplit(seen[0]).query)
+    assert urlsplit(seen[0]).path == "/v2/petroleum/sum/sndw/data/"
+    assert query["facets[series][]"] == list(BALANCE_SERIES)
+    assert query["length"] == [str(4 * len(BALANCE_SERIES))]
+    assert query["api_key"] == ["SECRETKEY123"]
+    assert "api_key" not in balance_source_url()
+
+
+def test_balance_defaults_to_four_weeks_so_the_prior_stock_levels_come_too():
+    _, seen = fetch_balance(balance_rows())
+    assert parse_qs(urlsplit(seen[0]).query)["length"] == [str(4 * len(BALANCE_SERIES))]
+
+
+def test_two_weeks_of_the_same_series_are_two_records():
+    result, _ = fetch_balance(balance_rows("2026-11-27") + balance_rows("2026-11-20"))
+    assert result.rejected == []
+    assert len(result.records) == 10
+    ids = {record["record_id"] for record in result.records}
+    assert "ev_PET_WCESTUS1_W_20261120_first_release" in ids
+
+
+def test_a_flow_in_the_wrong_unit_is_rejected_and_names_its_series():
+    rows = balance_rows()
+    rows[2] = {**rows[2], "units": "MBBL"}  # imports reported as a level, not per day
+    result, _ = fetch_balance(rows)
+    assert len(result.records) == 4
+    assert result.rejected == [{"period": "2026-11-27", "reason": "WCRIMUS2: unexpected unit: MBBL"}]
+
+
+def test_a_series_outside_the_balance_is_rejected():
+    rows = balance_rows() + [{"period": "2026-11-27", "series": "WCRNTUS2", "value": "1982", "units": "MBBL/D"}]
+    result, _ = fetch_balance(rows)
+    assert len(result.records) == 5
+    assert result.rejected == [{"period": "2026-11-27", "reason": "WCRNTUS2: series is not in the weekly balance"}]
+
+
+def test_a_blank_flow_is_rejected_not_stored_as_zero():
+    rows = balance_rows()
+    rows[3] = {**rows[3], "value": ""}
+    result, _ = fetch_balance(rows)
+    assert all(record["series_id"] != "PET.WCREXUS2.W" for record in result.records)
+    assert result.rejected == [{"period": "2026-11-27", "reason": "WCREXUS2: missing value"}]
+
+
+def test_balance_weeks_must_be_at_least_one():
+    with pytest.raises(EiaError):
+        fetch_balance(balance_rows(), weeks=0)
