@@ -60,3 +60,8 @@
 - steward/gdelt.py: daily news volume (GDELT DOC 2.0, free, no key) for five crude
   terms as evidence records; slow sequential calls with 429 backoff. gdelt_doc
   allowlisted with a security review. Challenger context only, never a trigger.
+- Fix: run/weekly.py crashed when the mechanism contract carried a forecast,
+  because evidence_contract.schema.json points at forecast.schema.json by name
+  and the checker tried to fetch that name as a web address. All schemas in
+  contracts/ are now loaded into a local registry, so references resolve from
+  disk and never touch the network. Test added in tests/test_weekly.py.

@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
+from referencing import Registry, Resource
 
 from core.calcs import brier_score
 from core.gates import citation_problems, has_expectations_gap
@@ -477,9 +478,26 @@ def _budget(text: str | None) -> dict | None:
     return budget
 
 
+def _local_schemas() -> Registry:
+    """Every schema in contracts/, filed under its $id.
+
+    One schema can point at another by name (evidence_contract points at
+    forecast.schema.json). Without this list the checker would treat that name
+    as a web address and try to download it.
+    """
+    resources = []
+    for path in sorted(_CONTRACTS.glob("*.schema.json")):
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        resources.append((schema.get("$id", path.name), Resource.from_contents(schema)))
+    return Registry().with_resources(resources)
+
+
+_SCHEMAS = _local_schemas()
+
+
 def _validator(filename: str) -> Draft202012Validator:
     schema = json.loads((_CONTRACTS / filename).read_text(encoding="utf-8"))
-    return Draft202012Validator(schema, format_checker=FormatChecker())
+    return Draft202012Validator(schema, format_checker=FormatChecker(), registry=_SCHEMAS)
 
 
 def _error_texts(document: dict, validator: Draft202012Validator) -> list[str]:
