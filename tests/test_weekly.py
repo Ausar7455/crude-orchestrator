@@ -388,3 +388,53 @@ def test_agents_are_shown_the_schema_their_reply_is_checked_against(tmp_path):
 
     challenger = next(call for call in client.calls if "Do not disagree to appear independent" in call["system"])
     assert "Evidence contract" not in challenger["system"]
+
+
+def read_rejected(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_rejected_contract_is_saved_as_the_model_sent_it(tmp_path):
+    rejected = tmp_path / "rejected_replies.jsonl"
+    half = {"agent": "mechanism-crude", "as_of": "2026-12-05T16:00:00Z", "summary": "stocks are high"}
+    client = Scripted([json.dumps(task()), json.dumps(half)])
+    result, _ = run(tmp_path, client, rejected_path=rejected)
+
+    assert result.decision == "insufficient_evidence"
+    assert result.rejected_replies == 1
+    [line] = read_rejected(rejected)
+    assert line["run_id"] == "run_2026_12_05"
+    assert line["agent"] == "mechanism-crude"
+    assert line["reply"] == half
+    assert "'facts' is a required property" in line["reasons"]
+
+
+def test_a_reply_that_is_not_json_is_saved_as_raw_text(tmp_path):
+    rejected = tmp_path / "rejected_replies.jsonl"
+    client = Scripted([json.dumps(task()), "Here is my contract: stocks are high."])
+    result, _ = run(tmp_path, client, rejected_path=rejected)
+
+    [line] = read_rejected(rejected)
+    assert line["agent"] == "mechanism-crude"
+    assert line["reply"] == "Here is my contract: stocks are high."
+    assert line["reasons"] == ["model did not return JSON"]
+
+
+def test_a_rejected_forecast_is_saved(tmp_path):
+    rejected = tmp_path / "rejected_replies.jsonl"
+    bad = forecast(probability=1.5)
+    client = Scripted(happy_replies(forecast_body=bad))
+    result, stored = run(tmp_path, client, rejected_path=rejected)
+
+    assert stored == []
+    [line] = read_rejected(rejected)
+    assert line["agent"] == "orchestrator"
+    assert line["reply"]["forecast"]["probability"] == 1.5
+
+
+def test_a_clean_run_saves_no_rejected_reply(tmp_path):
+    rejected = tmp_path / "rejected_replies.jsonl"
+    result, _ = run(tmp_path, Scripted(happy_replies()), rejected_path=rejected)
+
+    assert result.rejected_replies == 0
+    assert not rejected.exists()

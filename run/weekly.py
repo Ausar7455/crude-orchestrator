@@ -68,7 +68,14 @@ _HARNESS = (
 
 
 class AgentReplyError(Exception):
-    """A model reply was not a JSON object."""
+    """A model reply was not a JSON object, or the call itself failed.
+
+    reply_text holds what the model sent, when it sent anything.
+    """
+
+    def __init__(self, message: str, reply_text: str | None = None):
+        super().__init__(message)
+        self.reply_text = reply_text
 
 
 @dataclass(frozen=True)
@@ -85,6 +92,7 @@ class WeeklyRun:
     decision: str
     logged_forecast_id: str | None
     open_issues: list[str] = field(default_factory=list)
+    rejected_replies: int = 0
 
 
 def load_agent(name: str) -> AgentSpec:
@@ -123,8 +131,13 @@ def weekly_run(
     question: str,
     track: str = "swing",
     resolutions: dict[str, int] | None = None,
+    rejected_path: Path | str | None = None,
 ) -> WeeklyRun:
-    """Run one week of research and return the messages, decision, and any logged forecast id."""
+    """Run one week of research and return the messages, decision, and any logged forecast id.
+
+    When rejected_path is given, every model reply the run refuses is added to
+    that file as one JSON line, exactly as the model sent it, with the reasons.
+    """
     if as_of.tzinfo is None or now.tzinfo is None:
         raise ValueError("as_of and now must be timezone-aware")
     if track not in ("swing", "position"):
@@ -155,6 +168,26 @@ def weekly_run(
         messages.append(message)
         return message
 
+    rejected = 0
+
+    def reject(agent: str, reasons: list[str], reply) -> None:
+        """Save a refused reply so the owner can read what the model actually sent."""
+        nonlocal rejected
+        if rejected_path is None or reply is None:
+            return
+        line = {
+            "run_id": run_id,
+            "at": _iso_z(now),
+            "agent": agent,
+            "reasons": list(reasons),
+            "reply": reply,
+        }
+        path = Path(rejected_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(line, sort_keys=True) + "\n")
+        rejected += 1
+
     steward = load_agent("data-steward")
     add(steward, "orchestrator", "evidence_record_batch", {"records": records})
 
@@ -179,6 +212,7 @@ def weekly_run(
             track=track,
             as_of=as_of,
             issues=issues,
+            reject=reject,
         )
 
     _score(
@@ -188,11 +222,12 @@ def weekly_run(
         as_of=as_of,
         resolutions=resolutions or {},
         issues=issues,
+        reject=reject,
     )
-    return WeeklyRun(run_id, messages, decision, logged, issues)
+    return WeeklyRun(run_id, messages, decision, logged, issues, rejected)
 
 
-def _research(*, add, client, store, records, events, question, track, as_of, issues) -> tuple[str, str | None]:
+def _research(*, add, client, store, records, events, question, track, as_of, issues, reject) -> tuple[str, str | None]:
     orchestrator = load_agent("orchestrator")
     mechanism = load_agent("mechanism-crude")
     expectations_agent = load_agent("expectations")
@@ -207,14 +242,17 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
 
     task = _ask(client, orchestrator, {**shared, "agent": "orchestrator", "step": "task"})
     if isinstance(task, AgentReplyError):
+        reject(orchestrator.name, [str(task)], task.reply_text)
         return _stop(add, orchestrator, "insufficient_evidence", [str(task)], gate_1="not_run", gate_2="not_run")
     add(orchestrator, mechanism.name, "task", task)
 
     contract = _ask(client, mechanism, {**shared, "agent": mechanism.name, "task": task})
     if isinstance(contract, AgentReplyError):
+        reject(mechanism.name, [str(contract)], contract.reply_text)
         return _stop(add, mechanism, "insufficient_evidence", [str(contract)], gate_1="not_run", gate_2="not_run")
     contract_errors = _error_texts(contract, _CONTRACT)
     if contract_errors:
+        reject(mechanism.name, contract_errors, contract)
         add(mechanism, orchestrator.name, "error", {"message": contract_errors[0]})
         return _stop(
             add, orchestrator, "insufficient_evidence", contract_errors, gate_1="fail", gate_2="not_run"
@@ -223,6 +261,7 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
 
     problems = citation_problems(contract, records)
     if problems:
+        reject(mechanism.name, problems, contract)
         return _stop(add, orchestrator, "insufficient_evidence", problems, gate_1="fail", gate_2="not_run")
 
     note = _ask(
@@ -231,11 +270,13 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         {**shared, "agent": expectations_agent.name, "task": task, "evidence_contract": contract},
     )
     if isinstance(note, AgentReplyError):
+        reject(expectations_agent.name, [str(note)], note.reply_text)
         return _stop(add, expectations_agent, "insufficient_evidence", [str(note)], gate_1="pass", gate_2="not_run")
     add(expectations_agent, orchestrator.name, "expectations_note", note)
 
     blind = _ask(client, challenger, {**shared, "agent": challenger.name, "step": 1})
     if isinstance(blind, AgentReplyError):
+        reject(challenger.name, [str(blind)], blind.reply_text)
         return _stop(add, challenger, "insufficient_evidence", [str(blind)], gate_1="pass", gate_2="not_run")
     blind_payload = dict(blind)
     blind_payload["step"] = 1
@@ -247,6 +288,7 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         {**shared, "agent": challenger.name, "step": 2, "evidence_contract": contract},
     )
     if isinstance(informed, AgentReplyError):
+        reject(challenger.name, [str(informed)], informed.reply_text)
         return _stop(add, challenger, "insufficient_evidence", [str(informed)], gate_1="pass", gate_2="not_run")
     informed_payload = dict(informed)
     informed_payload["step"] = 2
@@ -266,6 +308,7 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         },
     )
     if isinstance(reply, AgentReplyError):
+        reject(orchestrator.name, [str(reply)], reply.reply_text)
         return _stop(add, orchestrator, "insufficient_evidence", [str(reply)], gate_1="pass", gate_2="not_run")
 
     model_decision = reply.get("decision")
@@ -284,6 +327,7 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         if final == "ready_for_paper_evaluation":
             logged, problem = _log_forecast(store, reply.get("forecast"), track, as_of)
             if problem:
+                reject(orchestrator.name, [problem], reply)
                 final = "insufficient_evidence"
                 reasons.append(problem)
                 logged = None
@@ -327,7 +371,7 @@ def _log_forecast(store, forecast, track: str, as_of: datetime) -> tuple[str | N
     return body["forecast_id"], None
 
 
-def _score(*, add, client, store, as_of, resolutions, issues) -> None:
+def _score(*, add, client, store, as_of, resolutions, issues, reject) -> None:
     day = as_of.astimezone(timezone.utc).date()
     due = []
     for forecast in store.forecasts():
@@ -381,16 +425,19 @@ def _score(*, add, client, store, as_of, resolutions, issues) -> None:
         },
     )
     if isinstance(lesson, AgentReplyError):
+        reject(evaluator.name, [str(lesson)], lesson.reply_text)
         add(evaluator, "weekly-run", "error", {"message": str(lesson)})
         issues.append(str(lesson))
         return
     lesson = dict(lesson)
     lesson["brier"] = score
     if lesson.get("forecast_id") not in {item["forecast_id"] for item, _ in due}:
+        reject(evaluator.name, ["lesson names a forecast that was not scored"], lesson)
         add(evaluator, "weekly-run", "error", {"message": "lesson names a forecast that was not scored"})
         return
     errors = _error_texts(lesson, _LESSON)
     if errors:
+        reject(evaluator.name, errors, lesson)
         add(evaluator, "weekly-run", "error", {"message": errors[0]})
         return
     add(evaluator, "weekly-run", "lesson_card", lesson)
@@ -460,9 +507,9 @@ def _parse_json_object(text: str) -> dict:
     try:
         value = json.loads(body)
     except json.JSONDecodeError as exc:
-        raise AgentReplyError("model did not return JSON") from exc
+        raise AgentReplyError("model did not return JSON", text) from exc
     if not isinstance(value, dict):
-        raise AgentReplyError("model returned JSON that is not an object")
+        raise AgentReplyError("model returned JSON that is not an object", text)
     return value
 
 

@@ -143,6 +143,8 @@ def main(
             except RuntimeError as exc:
                 print(str(exc), file=sys.stderr)
                 return 1
+        # Replies the run refuses are kept beside the store, for reading later.
+        rejected_path = Path(args.store).parent / "rejected_replies.jsonl"
         result = run_week(
             store=store,
             as_of=clock,
@@ -151,6 +153,7 @@ def main(
             now=clock,
             question=args.question,
             track="swing",
+            rejected_path=rejected_path,
         )
         cost = estimate_run_cost_usd(swing_models() if public else [])
         print(_summary(
@@ -160,6 +163,10 @@ def main(
             saved=saved,
             already=already,
         ))
+        if result.rejected_replies:
+            count = result.rejected_replies
+            noun = "reply was" if count == 1 else "replies were"
+            print(f"{count} rejected model {noun} saved to {rejected_path}")
     return 0
 
 

@@ -369,3 +369,30 @@ def test_swing_cost_helper_matches_the_six_calls():
     assert models.count("claude-opus-5-5") == 4
     assert models.count("claude-sonnet-5-5") == 2
     assert estimate_run_cost_usd(models) == Decimal("1.67")
+
+
+def test_run_says_where_rejected_replies_were_saved(tmp_path, capsys):
+    from run.main import main
+    from run.weekly import WeeklyRun
+
+    seen = {}
+
+    def run_week(**kwargs):
+        seen.update(kwargs)
+        return WeeklyRun(kwargs["run_id"], [], "insufficient_evidence", None, rejected_replies=1)
+
+    code = main(
+        ["--store", str(tmp_path / "research.db")],
+        env_path=env_file(tmp_path, EIA_API_KEY="eia-key"),
+        environ={},
+        fetch_eia=Fetch(StewardResult(records=[eia_record()])),
+        fetch_cftc=Fetch(StewardResult(records=[cftc_record()])),
+        run_week=run_week,
+        client_factory=lambda: Boom(),
+        now=NOW,
+    )
+    printed = capsys.readouterr().out
+
+    assert code == 0
+    assert seen["rejected_path"] == tmp_path / "rejected_replies.jsonl"
+    assert f"1 rejected model reply was saved to {tmp_path / 'rejected_replies.jsonl'}" in printed
