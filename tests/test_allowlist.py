@@ -28,3 +28,11 @@ def test_security_skills_are_present():
               "implementing-api-key-security-controls", "implementing-llm-guardrails-for-security",
               "implementing-api-schema-validation-security"]:
         assert (skills / s / "SKILL.md").exists(), s
+
+def test_fred_api_is_allowlisted_with_a_review():
+    assert CFG["http_sources"]["fred_api"] == "api.stlouisfed.org"
+    assert (ROOT / "security" / "reviews" / "fred_api.md").exists()
+
+def test_gdelt_doc_api_is_allowlisted_with_a_review():
+    assert CFG["http_sources"]["gdelt_doc"] == "api.gdeltproject.org"
+    assert (ROOT / "security" / "reviews" / "gdelt_doc.md").exists()

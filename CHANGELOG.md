@@ -55,6 +55,11 @@
   screen, audit log). Audit log at store/audit.jsonl (not committed).
 
 ## Unreleased
+- FRED REST API added to the gateway allowlist (fred_api, api.stlouisfed.org) with
+  a security review; FRED_API_KEY slot in .env.example.
+- steward/gdelt.py: daily news volume (GDELT DOC 2.0, free, no key) for five crude
+  terms as evidence records; slow sequential calls with 429 backoff. gdelt_doc
+  allowlisted with a security review. Challenger context only, never a trigger.
 - Fix: run/weekly.py crashed when the mechanism contract carried a forecast,
   because evidence_contract.schema.json points at forecast.schema.json by name
   and the checker tried to fetch that name as a web address. All schemas in
