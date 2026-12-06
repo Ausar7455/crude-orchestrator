@@ -438,3 +438,81 @@ def test_a_clean_run_saves_no_rejected_reply(tmp_path):
 
     assert result.rejected_replies == 0
     assert not rejected.exists()
+
+
+def test_every_replying_agent_is_shown_its_reply_schema(tmp_path):
+    client = Scripted(happy_replies())
+    run(tmp_path, client)
+
+    def system_of(marker):
+        return next(call["system"] for call in client.calls if marker in call["system"])
+
+    expectations_system = system_of("Report curve shape")
+    assert "expectations_note.schema.json" in expectations_system
+    assert '"gap"' in expectations_system
+
+    challenger_system = system_of("Do not disagree to appear independent")
+    assert "challenge.schema.json" in challenger_system
+
+    orchestrator_system = system_of("You are a judge, not a storyteller")
+    for name in ("task.schema.json", "orchestrator_decision.schema.json", "forecast.schema.json"):
+        assert name in orchestrator_system
+
+
+def test_a_note_that_names_the_gap_differently_is_rejected_and_saved(tmp_path):
+    # The live run on 2026-12-06 ended in "monitor" because no `gap` field was found.
+    rejected = tmp_path / "rejected_replies.jsonl"
+    note = {
+        "priced_in": "A small draw.",
+        "would_surprise": "A build.",
+        "surprise_gap": "Stocks are high versus what the curve implies.",
+        "limits": "COT is a Tuesday snapshot.",
+    }
+    replies = happy_replies()
+    replies[2] = json.dumps(note)
+    result, stored = run(tmp_path, Scripted(replies), rejected_path=rejected)
+
+    assert result.decision == "insufficient_evidence"
+    assert stored == []
+    decision_message = next(message for message in result.messages if message["payload_type"] == "decision")
+    assert "'gap' is a required property" in decision_message["payload"]["reasons"]
+    [line] = read_rejected(rejected)
+    assert line["agent"] == "expectations"
+    assert line["reply"] == note
+
+
+def test_a_decision_without_reasons_is_rejected_and_saved(tmp_path):
+    rejected = tmp_path / "rejected_replies.jsonl"
+    replies = happy_replies()
+    replies[5] = json.dumps({"status": "ready_for_paper_evaluation", "forecast": forecast()})
+    result, stored = run(tmp_path, Scripted(replies), rejected_path=rejected)
+
+    assert result.decision == "insufficient_evidence"
+    assert stored == []
+    [line] = read_rejected(rejected)
+    assert line["agent"] == "orchestrator"
+    assert "'decision' is a required property" in line["reasons"]
+
+
+def test_an_informed_challenge_without_weaknesses_is_rejected_and_saved(tmp_path):
+    rejected = tmp_path / "rejected_replies.jsonl"
+    replies = happy_replies()
+    replies[4] = json.dumps({"view": "Stocks stay comfortable."})
+    result, stored = run(tmp_path, Scripted(replies), rejected_path=rejected)
+
+    assert result.decision == "insufficient_evidence"
+    assert stored == []
+    [line] = read_rejected(rejected)
+    assert line["agent"] == "challenger"
+    assert line["reply"] == {"view": "Stocks stay comfortable."}
+
+
+def test_a_task_without_a_stopping_rule_is_rejected_before_the_mechanism_call(tmp_path):
+    rejected = tmp_path / "rejected_replies.jsonl"
+    client = Scripted([json.dumps({"question": QUESTION, "track": "swing", "horizon_days": 7})])
+    result, _ = run(tmp_path, client, rejected_path=rejected)
+
+    assert result.decision == "insufficient_evidence"
+    assert len(client.calls) == 1
+    [line] = read_rejected(rejected)
+    assert line["agent"] == "orchestrator"

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "expectations_note.schema.json",
+  "title": "Expectations note",
+  "description": "What the market already prices. Gate 2 reads `gap`: a one-sentence difference between the evidence and what is priced. Empty or null means no gap, and the decision becomes monitor.",
+  "type": "object",
+  "required": ["priced_in", "would_surprise", "gap", "limits"],
+  "properties": {
+    "priced_in": {"type": "string", "description": "What outcome prices, curves, spreads and positioning already imply"},
+    "would_surprise": {"type": "string", "description": "What outcome would surprise the market"},
+    "gap": {"type": ["string", "null"], "description": "One sentence: where the evidence differs from what is priced. Empty or null if there is no gap."},
+    "news_reaction_failure": {"type": ["string", "null"], "description": "Whether the market recently failed to react to news favorable to the crowded side"},
+    "limits": {"type": "string", "description": "Curves carry storage cost, convenience yield and risk premium; COT is a Tuesday snapshot released Friday"}
+  }
+}
