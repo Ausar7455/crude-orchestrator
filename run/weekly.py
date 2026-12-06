@@ -396,8 +396,27 @@ def _score(*, add, client, store, as_of, resolutions, issues) -> None:
     add(evaluator, "weekly-run", "lesson_card", lesson)
 
 
+# The schemas each agent's reply is checked against. The agent sees them, so it
+# knows the exact field names. Without this, the mechanism specialist once guessed
+# its own field names and the contract was rejected.
+_REPLY_SCHEMAS = {
+    "mechanism-crude": ("evidence_contract.schema.json", "forecast.schema.json"),
+    "orchestrator": ("forecast.schema.json",),
+}
+
+
+def _schema_text(spec: AgentSpec) -> str:
+    names = _REPLY_SCHEMAS.get(spec.name, ())
+    if not names:
+        return ""
+    parts = ["\n\nYour reply is checked against these JSON Schemas. Use their exact field names."]
+    for name in names:
+        parts.append(f"\n\n{name}:\n" + (_CONTRACTS / name).read_text(encoding="utf-8").strip())
+    return "".join(parts)
+
+
 def _ask(client, spec: AgentSpec, payload: dict):
-    system = spec.instructions + _HARNESS
+    system = spec.instructions + _HARNESS + _schema_text(spec)
     if spec.name == "evaluator":
         system += " Return a lesson card. Leave brier out; the harness fills it from code."
     user = (
