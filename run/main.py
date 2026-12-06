@@ -1,8 +1,9 @@
 """One swing research run from the command line.
 
 `python -m run` reads keys from .env, fetches the last four weeks of the EIA
-weekly crude balance (stocks, production, imports, exports, refinery runs) and
-the latest CFTC crude positions, saves them, and asks the weekly runner for a
+weekly crude balance (stocks, production, imports, exports, refinery runs), the
+last ten trading days of WTI and Brent spot prices, and the latest CFTC crude
+positions, saves them, and asks the weekly runner for a
 decision.
 `--dry-run` still fetches and saves, and it does not call a model.
 
@@ -20,9 +21,9 @@ from core.cost import estimate_run_cost_usd
 from run.weekly import MODELS, default_client, weekly_run
 from store import Store, StoreError
 from steward.cftc import CftcError, fetch_crude_oil_cot
-from steward.eia import EiaError, fetch_weekly_crude_balance
+from steward.eia import EiaError, fetch_eia_evidence
 
-fetch_eia = fetch_weekly_crude_balance
+fetch_eia = fetch_eia_evidence
 fetch_cftc = fetch_crude_oil_cot
 
 ROOT = Path(__file__).resolve().parents[1]

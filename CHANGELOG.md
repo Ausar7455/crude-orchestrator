@@ -99,3 +99,10 @@
   publication time and the same checks as stocks (unit, Friday, blank value,
   not-yet-public); a rejection names its series. `python -m run` now uses it.
   fetch_weekly_crude_stocks is unchanged. Tests in tests/test_eia_steward.py.
+- steward/eia.py: new fetch_daily_spot_prices for WTI Cushing (RWTC) and Brent
+  (RBRTE) spot, USD/bbl, ten trading days by default. EIA's NYMEX futures
+  series (RCLC1-4) ended on 2024-04-05, so EIA has no curve; spot gives the
+  Brent-WTI spread and the price trend. EIA's posting schedule for spot could
+  not be confirmed, so published_at is the time the value was first fetched.
+  New fetch_eia_evidence joins the weekly balance and spot; `python -m run`
+  uses it. Tests in tests/test_eia_steward.py.
