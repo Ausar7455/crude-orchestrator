@@ -1,0 +1,39 @@
+# Seasonal windows for WTI crude (CL), used ONLY as base-rate priors.
+# A seasonal is "how often this happened before", never a reason on its own.
+# Idea source: the owner's review of MRCI seasonal patterns (Dec 2026).
+# Statistics below were recomputed by this repo from per-contract daily closes
+# (core/seasonal.py). MRCI's own data and index values are copyrighted and are
+# NOT stored in this repository; keep any copy in data/ (gitignored).
+#
+# Baseline: the median 18-day window in the July contract between January and
+# June rose 58% of the time (deferred contracts drift up). A window only matters
+# if it beats that, and beats it in walk-forward testing.
+
+windows:
+  - id: cl_spring_long
+    direction: long
+    contract_months: [N, Q, U]     # July, August, September contracts
+    entry: "03-15"
+    exit: "04-02"                  # about 13 trading days
+    years: 1983-2026
+    win_rate: 0.73                 # July contract, n = 44
+    win_rate_2012_2026: 0.73
+    walk_forward_brier: 0.218      # 34 tested years; coin flip = 0.25, 58% baseline ~ 0.244
+    worst_pct: -14.5
+    candidate_mechanism: >
+      Refiners finish spring maintenance and raise crude runs ahead of driving
+      season, drawing crude stocks. Check against EIA weekly refinery inputs.
+    status: candidate              # candidate -> tested -> retired
+
+  - id: cl_early_december_short
+    direction: short
+    contract_months: [F, H]
+    entry: "12-05"
+    exit: "12-16"
+    years: 1983-2026
+    win_rate: 0.535
+    win_rate_out_of_sample: 0.50
+    candidate_mechanism: >
+      Year-end crude stock drawdowns for Texas/Louisiana ad valorem taxes are a
+      known December inventory effect, but the price window shows no edge.
+    status: retired                # coin flip out of sample

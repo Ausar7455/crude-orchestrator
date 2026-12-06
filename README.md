@@ -34,6 +34,9 @@ Decisions: rejected, insufficient evidence, monitor, or ready for paper evaluati
 
 Start with [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
 
+## Seasonal tendencies
+config/seasonal_windows.yaml lists calendar windows as base-rate priors; see docs/SEASONALS.md.
+
 ## Status
 v0.1: design, contracts and core calculations. Data fetchers and agent runs are next.
 
