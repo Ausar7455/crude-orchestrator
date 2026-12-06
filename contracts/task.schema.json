@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "task.schema.json",
+  "title": "Task",
+  "description": "The orchestrator's reply when step is \"task\": the brief it gives the mechanism specialist.",
+  "type": "object",
+  "required": ["question", "track", "horizon_days", "stopping_rule"],
+  "properties": {
+    "question": {"type": "string", "minLength": 1},
+    "track": {"enum": ["swing", "position"]},
+    "horizon_days": {"type": "integer", "minimum": 1},
+    "contracts": {"type": "array", "items": {"type": "string"}, "description": "e.g. CL, HO, RB"},
+    "resolving_release": {"type": "string", "description": "The scheduled release that will resolve any forecast"},
+    "stopping_rule": {"type": "string", "minLength": 1}
+  }
+}

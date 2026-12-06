@@ -77,3 +77,12 @@
   store/rejected_replies.jsonl with the run id, agent, reasons and the reply as
   the model sent it. `python -m run` prints the path when that happens. The
   file is not committed. Tests in tests/test_weekly.py and tests/test_main.py.
+- New schemas for the agent replies that had none: contracts/task.schema.json,
+  expectations_note.schema.json, challenge.schema.json and
+  orchestrator_decision.schema.json. Each agent is shown its schema, and the
+  weekly run checks every reply against it. A reply that does not match is
+  saved to store/rejected_replies.jsonl and the run stops with
+  insufficient_evidence. Why: the live run on 2026-12-06 ended in "monitor"
+  because the expectations agent was never told the gap goes in a field named
+  `gap`. An empty or null `gap` is still valid and still means monitor.
+  Tests in tests/test_reply_schemas.py and tests/test_weekly.py.

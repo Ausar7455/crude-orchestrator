@@ -53,13 +53,6 @@ _FILES = {
     "evaluator": "06-evaluator.md",
 }
 
-_DECISIONS = {
-    "rejected",
-    "insufficient_evidence",
-    "monitor",
-    "ready_for_paper_evaluation",
-}
-
 _HARNESS = (
     "\n\nReturn one JSON object and nothing else. "
     "Do not call tools. The evidence you need is in the user message. "
@@ -240,10 +233,20 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         "events": events,
     }
 
+    def refuse(spec: AgentSpec, errors: list[str], reply, *, gate_1: str) -> tuple[str, None]:
+        """A reply did not match its schema: save it, note the error, and stop."""
+        reject(spec.name, errors, reply)
+        to_agent = "weekly-run" if spec.name == orchestrator.name else orchestrator.name
+        add(spec, to_agent, "error", {"message": errors[0]})
+        return _stop(add, orchestrator, "insufficient_evidence", errors, gate_1=gate_1, gate_2="not_run")
+
     task = _ask(client, orchestrator, {**shared, "agent": "orchestrator", "step": "task"})
     if isinstance(task, AgentReplyError):
         reject(orchestrator.name, [str(task)], task.reply_text)
         return _stop(add, orchestrator, "insufficient_evidence", [str(task)], gate_1="not_run", gate_2="not_run")
+    task_errors = _error_texts(task, _TASK)
+    if task_errors:
+        return refuse(orchestrator, task_errors, task, gate_1="not_run")
     add(orchestrator, mechanism.name, "task", task)
 
     contract = _ask(client, mechanism, {**shared, "agent": mechanism.name, "task": task})
@@ -272,6 +275,9 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
     if isinstance(note, AgentReplyError):
         reject(expectations_agent.name, [str(note)], note.reply_text)
         return _stop(add, expectations_agent, "insufficient_evidence", [str(note)], gate_1="pass", gate_2="not_run")
+    note_errors = _error_texts(note, _NOTE)
+    if note_errors:
+        return refuse(expectations_agent, note_errors, note, gate_1="pass")
     add(expectations_agent, orchestrator.name, "expectations_note", note)
 
     blind = _ask(client, challenger, {**shared, "agent": challenger.name, "step": 1})
@@ -280,6 +286,9 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         return _stop(add, challenger, "insufficient_evidence", [str(blind)], gate_1="pass", gate_2="not_run")
     blind_payload = dict(blind)
     blind_payload["step"] = 1
+    blind_errors = _error_texts(blind_payload, _CHALLENGE)
+    if blind_errors:
+        return refuse(challenger, blind_errors, blind, gate_1="pass")
     add(challenger, orchestrator.name, "challenge", blind_payload)
 
     informed = _ask(
@@ -292,6 +301,9 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         return _stop(add, challenger, "insufficient_evidence", [str(informed)], gate_1="pass", gate_2="not_run")
     informed_payload = dict(informed)
     informed_payload["step"] = 2
+    informed_errors = _error_texts(informed_payload, _CHALLENGE)
+    if informed_errors:
+        return refuse(challenger, informed_errors, informed, gate_1="pass")
     add(challenger, orchestrator.name, "challenge", informed_payload)
 
     reply = _ask(
@@ -310,11 +322,12 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
     if isinstance(reply, AgentReplyError):
         reject(orchestrator.name, [str(reply)], reply.reply_text)
         return _stop(add, orchestrator, "insufficient_evidence", [str(reply)], gate_1="pass", gate_2="not_run")
+    decision_errors = _error_texts(reply, _DECISION)
+    if decision_errors:
+        return refuse(orchestrator, decision_errors, reply, gate_1="pass")
 
-    model_decision = reply.get("decision")
-    if model_decision not in _DECISIONS:
-        model_decision = "insufficient_evidence"
-    reasons = [reason for reason in reply.get("reasons", []) if isinstance(reason, str)]
+    model_decision = reply["decision"]
+    reasons = list(reply["reasons"])
     final = model_decision
     logged = None
 
@@ -447,8 +460,10 @@ def _score(*, add, client, store, as_of, resolutions, issues, reject) -> None:
 # knows the exact field names. Without this, the mechanism specialist once guessed
 # its own field names and the contract was rejected.
 _REPLY_SCHEMAS = {
+    "orchestrator": ("task.schema.json", "orchestrator_decision.schema.json", "forecast.schema.json"),
     "mechanism-crude": ("evidence_contract.schema.json", "forecast.schema.json"),
-    "orchestrator": ("forecast.schema.json",),
+    "expectations": ("expectations_note.schema.json",),
+    "challenger": ("challenge.schema.json",),
 }
 
 
@@ -586,3 +601,7 @@ _ENVELOPE = _validator("envelope.schema.json")
 _CONTRACT = _validator("evidence_contract.schema.json")
 _FORECAST = _validator("forecast.schema.json")
 _LESSON = _validator("lesson_card.schema.json")
+_TASK = _validator("task.schema.json")
+_NOTE = _validator("expectations_note.schema.json")
+_CHALLENGE = _validator("challenge.schema.json")
+_DECISION = _validator("orchestrator_decision.schema.json")

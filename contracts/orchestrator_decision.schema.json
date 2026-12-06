@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orchestrator_decision.schema.json",
+  "title": "Orchestrator decision",
+  "description": "The orchestrator's reply when step is \"decision\". A ready_for_paper_evaluation decision must carry a forecast that matches forecast.schema.json; the harness checks it again before logging.",
+  "type": "object",
+  "required": ["decision", "reasons"],
+  "properties": {
+    "decision": {"enum": ["rejected", "insufficient_evidence", "monitor", "ready_for_paper_evaluation"]},
+    "reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "disagreement_class": {"enum": ["none", "facts", "mechanism", "horizon", "expectations", "usefulness"]},
+    "forecast": {"type": "object"}
+  }
+}
