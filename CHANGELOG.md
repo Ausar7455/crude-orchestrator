@@ -53,3 +53,7 @@
 - steward/eia.py and steward/cftc.py now fetch through core.gateway; model calls in
   run/weekly.py go through core/llm.py (GuardedClient: evaluator check, reply
   screen, audit log). Audit log at store/audit.jsonl (not committed).
+
+## Unreleased
+- FRED REST API added to the gateway allowlist (fred_api, api.stlouisfed.org) with
+  a security review; FRED_API_KEY slot in .env.example.
