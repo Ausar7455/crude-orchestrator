@@ -24,3 +24,9 @@
   Wednesday at 10:30 US Eastern; a caller can override that time when a holiday
   moves the release. The API key is never stored on a record.
 - tzdata dependency so US Eastern time works on Windows as well as Linux.
+
+## 0.5.0 - 2026-12-05
+- steward/cftc.py with tests: fetch CFTC disaggregated futures-only positions for
+  NYMEX WTI (contract 067651) and emit one evidence record per published
+  position. Publication time is the Friday 15:30 US Eastern after the Tuesday
+  report date, with an override when a holiday moves the release.
