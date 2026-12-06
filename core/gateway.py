@@ -47,7 +47,13 @@ class Evaluator(Protocol):
 
 class BasicEvaluator:
     """Default checks until PHYLAX-NOUS is connected: flag obvious prompt-injection text."""
-    PATTERNS = re.compile(rb"(?i)(ignore (all |any )?previous instructions|system prompt|you are now|<\s*/?\s*system\s*>)")
+    # Narrow on purpose: phrases that only make sense as an attempt to give orders.
+    # Ordinary analysis ("you are now looking at...") must pass.
+    PATTERNS = re.compile(
+        rb"(?i)(ignore (all |any )?(the )?(previous|prior|above) instructions"
+        rb"|disregard (all |any )?(the )?(previous|prior|above) instructions"
+        rb"|<\s*/?\s*system\s*>)"
+    )
 
     def check_request(self, req: Request) -> Verdict:
         return Verdict(True)
@@ -62,15 +68,27 @@ class GatewayBlocked(Exception):
     pass
 
 
-def _urllib_transport(url: str, timeout: float):
-    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 (https enforced above)
-        return r.status, r.read()
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects: the allowlist and HTTPS check apply to the URL we asked for,
+    so a redirect could land anywhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise GatewayBlocked(f"redirect to {redact(newurl)} refused")
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _urllib_transport(url: str, timeout: float, max_bytes: int):
+    with _OPENER.open(url, timeout=timeout) as r:  # https and host checked by Gateway.fetch
+        # Read one byte past the cap so an oversized body is detected without buffering it all.
+        return r.status, r.read(max_bytes + 1)
 
 
 class Gateway:
     def __init__(self, allowlist: dict[str, str], audit_path: Path | str = "store/audit.jsonl",
                  evaluator: Optional[Evaluator] = None,
-                 transport: Callable[[str, float], tuple[int, bytes]] = _urllib_transport,
+                 transport: Callable[[str, float, int], tuple[int, bytes]] = _urllib_transport,
                  timeout: float = 30, max_bytes: int = 20_000_000):
         self.allowlist = allowlist          # source_id -> exact hostname
         self.audit_path = Path(audit_path)
@@ -103,7 +121,10 @@ class Gateway:
         v = self.evaluator.check_request(req)
         if not v.allow:
             self._block(url, source_id, v.reason)
-        status, body = self.transport(url, self.timeout)
+        try:
+            status, body = self.transport(url, self.timeout, self.max_bytes)
+        except GatewayBlocked as exc:
+            self._block(url, source_id, str(exc))
         if len(body) > self.max_bytes:
             self._block(url, source_id, "response too large", "quarantined")
         v = self.evaluator.check_response(req, body)

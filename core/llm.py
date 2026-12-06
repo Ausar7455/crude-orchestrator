@@ -63,6 +63,16 @@ def default_client(audit_path=ROOT / "store" / "audit.jsonl", evaluator=None) ->
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
         raise RuntimeError("ANTHROPIC_API_KEY is missing")
+    from urllib.parse import urlparse
+
+    from core.gateway import load_allowlist
+
+    host = load_allowlist()[SOURCE_ID]
+    override = os.environ.get("ANTHROPIC_BASE_URL", "").strip()
+    if override and urlparse(override).hostname != host:
+        raise GatewayBlocked(f"{SOURCE_ID}: ANTHROPIC_BASE_URL points to a host not on the allowlist")
     import anthropic
 
-    return GuardedClient(anthropic.Anthropic(api_key=key), audit_path=audit_path, evaluator=evaluator)
+    # Pin the base URL so the SDK cannot send the key anywhere else.
+    client = anthropic.Anthropic(api_key=key, base_url=f"https://{host}")
+    return GuardedClient(client, audit_path=audit_path, evaluator=evaluator)
