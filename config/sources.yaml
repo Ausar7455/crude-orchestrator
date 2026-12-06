@@ -6,6 +6,8 @@ p0_free_now:
     what: US weekly and monthly petroleum balance, imports by origin, daily NYMEX settlements (contracts 1-4)
     access: REST API v2, https://api.eia.gov/v2/ , free key (env EIA_API_KEY)
     example_series: [PET.WCESTUS1.W (crude stocks ex-SPR), PET.RCLC1.D (WTI contract 1)]
+    fetched_now: [PET.WCESTUS1.W stocks, PET.WCRFPUS2.W production, PET.WCRIMUS2.W imports,
+                  PET.WCREXUS2.W exports, PET.WCRRIUS2.W refinery crude input]  # steward/eia.py, route petroleum/sum/sndw
     cadence: weekly report Wed 10:30 ET (shifted on holidays); daily prices
     cost: free
   cftc_cot:

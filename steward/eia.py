@@ -1,9 +1,16 @@
-"""Fetch weekly US crude stocks from EIA and turn each week into an evidence record.
+"""Fetch weekly US crude data from EIA and turn each value into an evidence record.
 
-The number is the stock level on a Friday (series PET.WCESTUS1.W, crude oil
-excluding the Strategic Petroleum Reserve, in thousand barrels). EIA publishes
-that number the following Wednesday at 10:30 US Eastern, unless a holiday
-moves the release. Point-in-time filters use the publication time, not the Friday.
+Stocks: the level on a Friday (series PET.WCESTUS1.W, crude oil excluding the
+Strategic Petroleum Reserve, in thousand barrels).
+
+Weekly balance (fetch_weekly_crude_balance): those stocks plus the flows that
+move them, each an average for the week ending that Friday, in thousand
+barrels per day: field production (WCRFPUS2), imports (WCRIMUS2), exports
+(WCREXUS2) and refiner net input of crude, i.e. refinery runs (WCRRIUS2).
+
+All of these come out in the same Weekly Petroleum Status Report, the following
+Wednesday at 10:30 US Eastern, unless a holiday moves the release.
+Point-in-time filters use the publication time, not the Friday.
 
 The API key is read by the caller from the environment. It is sent on the
 request and never copied onto a record.
@@ -11,6 +18,7 @@ request and never copied onto a record.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -26,8 +34,29 @@ SERIES_CODE = "WCESTUS1"
 ENDPOINT = "https://api.eia.gov/v2/petroleum/stoc/wstk/data/"
 EASTERN = ZoneInfo("America/New_York")
 
-# EIA's weekly stocks route reports this code for thousand barrels.
-_UNIT_BY_CODE = {"MBBL": "thousand barrels"}
+# EIA's weekly supply route: stocks and flows in one request.
+BALANCE_ENDPOINT = "https://api.eia.gov/v2/petroleum/sum/sndw/data/"
+BALANCE_WEEKS = 4
+
+
+@dataclass(frozen=True)
+class Series:
+    code: str
+    observation_type: str
+    eia_units: str  # the unit code EIA reports on each row
+    unit: str  # the unit written on the evidence record
+
+
+SERIES = {
+    "WCESTUS1": Series("WCESTUS1", "stock", "MBBL", "thousand barrels"),
+    "WCRFPUS2": Series("WCRFPUS2", "flow", "MBBL/D", "thousand b/d"),
+    "WCRIMUS2": Series("WCRIMUS2", "flow", "MBBL/D", "thousand b/d"),
+    "WCREXUS2": Series("WCREXUS2", "flow", "MBBL/D", "thousand b/d"),
+    "WCRRIUS2": Series("WCRRIUS2", "flow", "MBBL/D", "thousand b/d"),
+}
+BALANCE_SERIES = ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2")
+_STOCKS_ONLY = {SERIES_CODE: SERIES[SERIES_CODE]}
+_BALANCE = {code: SERIES[code] for code in BALANCE_SERIES}
 
 _SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "evidence_record.schema.json"
 _VALIDATOR = Draft202012Validator(
@@ -56,8 +85,13 @@ def records_from_payload(
     retrieved_at: datetime,
     source_url: str,
     published_at_overrides: dict[str, datetime] | None = None,
+    series: dict[str, Series] | None = None,
 ) -> StewardResult:
-    """Turn one EIA JSON payload into evidence records. No network call."""
+    """Turn one EIA JSON payload into evidence records. No network call.
+
+    `series` lists the series a row may belong to. The default is stocks only.
+    With more than one series, each rejection reason starts with the series code.
+    """
     if retrieved_at.tzinfo is None:
         raise ValueError("retrieved_at must be timezone-aware")
     if "api_key" in source_url:
@@ -70,8 +104,9 @@ def records_from_payload(
         return StewardResult(open_issues=["EIA returned no rows"])
 
     overrides = published_at_overrides or {}
+    allowed = series if series is not None else _STOCKS_ONLY
     result = StewardResult()
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for row in data:
         record, rejection = _row_to_record(
             row,
@@ -79,6 +114,7 @@ def records_from_payload(
             source_url=source_url,
             overrides=overrides,
             seen=seen,
+            allowed=allowed,
         )
         if rejection is not None:
             result.rejected.append(rejection)
@@ -107,18 +143,7 @@ def fetch_weekly_crude_stocks(
     if length < 1:
         raise EiaError("length must be at least 1")
 
-    url = request_url(api_key=api_key, length=length)
-    reader = get_json if get_json is not None else _default_get_json
-    try:
-        payload = reader(url)
-    except EiaError:
-        raise
-    except Exception as exc:
-        raise EiaError("EIA request failed: " + _redact(str(exc), api_key)) from None
-
-    if isinstance(payload, dict) and "error" in payload:
-        raise EiaError("EIA request failed: " + _redact(str(payload["error"]), api_key))
-
+    payload = _read(request_url(api_key=api_key, length=length), api_key, get_json)
     return records_from_payload(
         payload,
         retrieved_at=retrieved_at,
@@ -127,12 +152,72 @@ def fetch_weekly_crude_stocks(
     )
 
 
-def _url(api_key: str | None, length: int | None) -> str:
+def balance_source_url() -> str:
+    """Public address of the weekly balance request. Safe to store on a record."""
+    return _url(api_key=None, length=None, endpoint=BALANCE_ENDPOINT, codes=BALANCE_SERIES)
+
+
+def fetch_weekly_crude_balance(
+    *,
+    api_key: str,
+    retrieved_at: datetime,
+    get_json: Callable[[str], dict] | None = None,
+    weeks: int = BALANCE_WEEKS,
+    published_at_overrides: dict[str, datetime] | None = None,
+) -> StewardResult:
+    """Download stocks, production, imports, exports and refinery runs for recent weeks.
+
+    One request returns all five series. `weeks` is how many weeks to ask for,
+    newest first; the default of four brings the prior weeks' stock levels, so
+    a week-on-week change can be computed in core/. Holiday overrides work as in
+    fetch_weekly_crude_stocks and apply to every series that week.
+    """
+    if not str(api_key).strip():
+        raise EiaError("EIA_API_KEY is missing")
+    if weeks < 1:
+        raise EiaError("weeks must be at least 1")
+
+    url = _url(
+        api_key=api_key,
+        length=weeks * len(BALANCE_SERIES),
+        endpoint=BALANCE_ENDPOINT,
+        codes=BALANCE_SERIES,
+    )
+    payload = _read(url, api_key, get_json)
+    return records_from_payload(
+        payload,
+        retrieved_at=retrieved_at,
+        source_url=balance_source_url(),
+        published_at_overrides=published_at_overrides,
+        series=_BALANCE,
+    )
+
+
+def _read(url: str, api_key: str, get_json: Callable[[str], dict] | None) -> dict:
+    """Fetch one URL. Any error message has the key removed."""
+    reader = get_json if get_json is not None else _default_get_json
+    try:
+        payload = reader(url)
+    except EiaError:
+        raise
+    except Exception as exc:
+        raise EiaError("EIA request failed: " + _redact(str(exc), api_key)) from None
+    if isinstance(payload, dict) and "error" in payload:
+        raise EiaError("EIA request failed: " + _redact(str(payload["error"]), api_key))
+    return payload
+
+
+def _url(
+    api_key: str | None,
+    length: int | None,
+    endpoint: str = ENDPOINT,
+    codes: tuple[str, ...] = (SERIES_CODE,),
+) -> str:
     pairs: list[tuple[str, str]] = [
         ("frequency", "weekly"),
         ("data[0]", "value"),
-        ("facets[series][]", SERIES_CODE),
     ]
+    pairs.extend(("facets[series][]", code) for code in codes)
     if length is not None:
         pairs.extend(
             [
@@ -143,7 +228,7 @@ def _url(api_key: str | None, length: int | None) -> str:
         )
     if api_key is not None:
         pairs.append(("api_key", api_key))
-    return ENDPOINT + "?" + urlencode(pairs)
+    return endpoint + "?" + urlencode(pairs)
 
 
 def _default_get_json(url: str) -> dict:
@@ -171,7 +256,8 @@ def _row_to_record(
     retrieved_at: datetime,
     source_url: str,
     overrides: dict[str, datetime],
-    seen: set[str],
+    seen: set[tuple[str, str]],
+    allowed: dict[str, Series],
 ) -> tuple[dict | None, dict | None]:
     if not isinstance(row, dict):
         return None, {"period": None, "reason": "row is not an object"}
@@ -182,39 +268,45 @@ def _row_to_record(
         return None, {"period": period_raw, "reason": "period is not a YYYY-MM-DD date"}
 
     period_key = period.isoformat()
+    code = row.get("series")
+    # With one series the reason is plain; with several it names the series.
+    label = f"{code}: " if len(allowed) > 1 else ""
+
+    def refuse(reason: str) -> tuple[None, dict]:
+        return None, {"period": period_key, "reason": label + reason}
+
     if period.weekday() != 4:
-        return None, {"period": period_key, "reason": "period is not a Friday"}
-    if row.get("series") != SERIES_CODE:
-        return None, {"period": period_key, "reason": f"series is not {SERIES_CODE}"}
-    if period_key in seen:
-        return None, {"period": period_key, "reason": "duplicate period"}
+        return refuse("period is not a Friday")
+    series = allowed.get(code)
+    if series is None:
+        if len(allowed) == 1:
+            return refuse(f"series is not {next(iter(allowed))}")
+        return refuse("series is not in the weekly balance")
+    if (code, period_key) in seen:
+        return refuse("duplicate period")
 
     value = _parse_value(row.get("value"))
     if value is None:
-        return None, {"period": period_key, "reason": "missing value"}
+        return refuse("missing value")
 
-    unit = _UNIT_BY_CODE.get(row.get("units"))
-    if unit is None:
-        return None, {"period": period_key, "reason": f"unexpected unit: {row.get('units')}"}
+    if row.get("units") != series.eia_units:
+        return refuse(f"unexpected unit: {row.get('units')}")
 
     published = _publication_time(period, overrides)
     if published.astimezone(EASTERN).date() <= period:
-        return None, {
-            "period": period_key,
-            "reason": "published_at is not after the observation period",
-        }
+        return refuse("published_at is not after the observation period")
     if published > retrieved_at:
-        return None, {"period": period_key, "reason": "value is not yet public at retrieved_at"}
+        return refuse("value is not yet public at retrieved_at")
 
-    seen.add(period_key)
+    seen.add((code, period_key))
     record = {
-        "record_id": f"ev_PET_WCESTUS1_W_{period.strftime('%Y%m%d')}_first_release",
+        "record_id": f"ev_PET_{code}_W_{period.strftime('%Y%m%d')}_first_release",
         "source": "EIA",
         "source_url": source_url,
-        "series_id": SERIES_ID,
-        "observation_type": "stock",
+        "series_id": f"PET.{code}.W",
+        "observation_type": series.observation_type,
         "value": value,
-        "unit": unit,
+        "unit": series.unit,
         "geography": "US",
         "observation_period": {"start": period_key, "end": period_key},
         "published_at": _iso_z(published),

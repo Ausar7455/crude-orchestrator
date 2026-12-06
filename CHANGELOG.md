@@ -91,3 +91,11 @@
   core.gates.decision_without_gap: only ready_for_paper_evaluation is lowered
   to monitor; stricter decisions are kept. Tests in tests/test_gates.py and
   tests/test_weekly.py.
+- steward/eia.py: new fetch_weekly_crude_balance. One request to EIA's weekly
+  supply route (petroleum/sum/sndw) returns crude stocks plus the flows that
+  move them: field production (WCRFPUS2), imports (WCRIMUS2), exports
+  (WCREXUS2) and refinery crude input (WCRRIUS2), in thousand b/d. Four weeks by
+  default, so the prior stock levels come too. Same Wednesday 10:30 ET
+  publication time and the same checks as stocks (unit, Friday, blank value,
+  not-yet-public); a rejection names its series. `python -m run` now uses it.
+  fetch_weekly_crude_stocks is unchanged. Tests in tests/test_eia_steward.py.
