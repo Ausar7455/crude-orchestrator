@@ -4,6 +4,7 @@
 http_sources:
   eia_api: api.eia.gov
   cftc_cot: publicreporting.cftc.gov
+  gdelt_doc: api.gdeltproject.org       # GDELT DOC 2.0 news volume, no key; approved 2026-12-06
   fred_api: api.stlouisfed.org          # FRED REST API, key in FRED_API_KEY; approved 2026-12-06
   anthropic_api: api.anthropic.com      # used only through core/llm.py
 

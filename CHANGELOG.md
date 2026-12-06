@@ -57,3 +57,6 @@
 ## Unreleased
 - FRED REST API added to the gateway allowlist (fred_api, api.stlouisfed.org) with
   a security review; FRED_API_KEY slot in .env.example.
+- steward/gdelt.py: daily news volume (GDELT DOC 2.0, free, no key) for five crude
+  terms as evidence records; slow sequential calls with 429 backoff. gdelt_doc
+  allowlisted with a security review. Challenger context only, never a trigger.

@@ -22,6 +22,11 @@ p0_free_now:
     access: downloads, https://www.jodidata.org/oil/
     cadence: monthly, about two months late
     cost: free
+  gdelt_doc:
+    what: daily share of world news mentioning Red Sea shipping, Houthi, Strait of Hormuz, OPEC cuts, refinery outages
+    access: official GDELT DOC 2.0 API, https://api.gdeltproject.org/api/v2/doc/doc , no key (not the paid GDELT Cloud)
+    use: challenger context only; news volume often lags prices on fast moves
+    cost: free (rate-limited)
   primary_documents:
     what: OFAC/EU sanctions notices, OPEC+ statements, government orders
     access: official websites; stored as evidence records of type "document"
