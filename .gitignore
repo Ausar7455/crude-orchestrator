@@ -6,3 +6,4 @@ data/
 store/*.db
 .pytest_cache/
 store/audit.jsonl
+store/rejected_replies.jsonl

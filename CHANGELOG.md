@@ -71,3 +71,9 @@
   the schemas each agent's reply is checked against to its system prompt:
   evidence_contract + forecast for mechanism-crude, forecast for the
   orchestrator. Test added in tests/test_weekly.py.
+- Rejected model replies are saved. When the weekly run refuses a reply (not
+  JSON, fails its schema, cites a record that is not public, a forecast that
+  cannot be logged, a bad lesson card), it appends one JSON line to
+  store/rejected_replies.jsonl with the run id, agent, reasons and the reply as
+  the model sent it. `python -m run` prints the path when that happens. The
+  file is not committed. Tests in tests/test_weekly.py and tests/test_main.py.
