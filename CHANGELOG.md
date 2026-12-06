@@ -53,3 +53,10 @@
 - steward/eia.py and steward/cftc.py now fetch through core.gateway; model calls in
   run/weekly.py go through core/llm.py (GuardedClient: evaluator check, reply
   screen, audit log). Audit log at store/audit.jsonl (not committed).
+
+## Unreleased
+- Fix: run/weekly.py crashed when the mechanism contract carried a forecast,
+  because evidence_contract.schema.json points at forecast.schema.json by name
+  and the checker tried to fetch that name as a web address. All schemas in
+  contracts/ are now loaded into a local registry, so references resolve from
+  disk and never touch the network. Test added in tests/test_weekly.py.

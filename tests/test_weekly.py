@@ -352,3 +352,15 @@ def test_default_client_passes_the_key_to_the_sdk(monkeypatch):
     assert isinstance(client, GuardedClient)
     assert isinstance(client.inner, FakeAnthropic)
     assert captured["api_key"] == "sk-test-value"
+
+
+def test_a_contract_that_carries_a_forecast_is_checked_against_the_local_forecast_schema():
+    # evidence_contract.schema.json points at forecast.schema.json by name.
+    # The checker must find that file in contracts/, not try to fetch it as a web address.
+    from run.weekly import _CONTRACT, _error_texts
+
+    good = dict(contract(), forecast=forecast())
+    assert _error_texts(good, _CONTRACT) == []
+
+    bad = dict(contract(), forecast=forecast(probability=1.5))
+    assert _error_texts(bad, _CONTRACT) != []
