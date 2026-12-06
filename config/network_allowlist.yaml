@@ -4,7 +4,8 @@
 http_sources:
   eia_api: api.eia.gov
   cftc_cot: publicreporting.cftc.gov
-  anthropic_api: api.anthropic.com      # used only through core/llm.py (not built yet)
+  fred_api: api.stlouisfed.org          # FRED REST API, key in FRED_API_KEY; approved 2026-12-06
+  anthropic_api: api.anthropic.com      # used only through core/llm.py
 
 mcp_servers:
   # name: {url, reviewed_by, reviewed_on, status}
