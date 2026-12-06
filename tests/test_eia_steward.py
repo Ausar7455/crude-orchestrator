@@ -329,14 +329,21 @@ def test_api_error_object_hides_the_key():
     assert "invalid api_key" in str(exc.value)
 
 
-def test_default_reader_hides_the_key_when_the_connection_fails(monkeypatch):
+def test_default_reader_hides_the_key_when_the_connection_fails(monkeypatch, tmp_path):
     import urllib.error
     import urllib.request
 
     def explode(req, timeout=30):
         raise urllib.error.URLError(req.full_url)
 
-    monkeypatch.setattr(urllib.request, "urlopen", explode)
+    import core.gateway
+
+    class Opener:
+        def open(self, url, timeout=30):
+            return explode(urllib.request.Request(url), timeout)
+
+    monkeypatch.setattr(core.gateway, "_OPENER", Opener())
+    monkeypatch.setattr(core.gateway, "ROOT", tmp_path)
     with pytest.raises(EiaError) as exc:
         fetch_weekly_crude_stocks(api_key="SECRETKEY123", retrieved_at=RETRIEVED_AT)
     assert "SECRETKEY123" not in str(exc.value)

@@ -47,7 +47,13 @@ class Evaluator(Protocol):
 
 class BasicEvaluator:
     """Default checks until PHYLAX-NOUS is connected: flag obvious prompt-injection text."""
-    PATTERNS = re.compile(rb"(?i)(ignore (all |any )?previous instructions|system prompt|you are now|<\s*/?\s*system\s*>)")
+    # Narrow on purpose: phrases that only make sense as an attempt to give orders.
+    # Ordinary analysis ("you are now looking at...") must pass.
+    PATTERNS = re.compile(
+        rb"(?i)(ignore (all |any )?(the )?(previous|prior|above) instructions"
+        rb"|disregard (all |any )?(the )?(previous|prior|above) instructions"
+        rb"|<\s*/?\s*system\s*>)"
+    )
 
     def check_request(self, req: Request) -> Verdict:
         return Verdict(True)
@@ -62,15 +68,39 @@ class GatewayBlocked(Exception):
     pass
 
 
-def _urllib_transport(url: str, timeout: float):
-    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 (https enforced above)
-        return r.status, r.read()
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects: the allowlist and HTTPS check apply to the URL we asked for,
+    so a redirect could land anywhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise GatewayBlocked(f"redirect to {redact(newurl)} refused")
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _read_capped(response, max_bytes: int) -> bytes:
+    """Read at most max_bytes + 1 so an oversized body is spotted without buffering it all.
+
+    If the server promised more bytes (Content-Length) than arrived and we are under
+    the cap, the connection closed early: refuse the partial body.
+    """
+    body = response.read(max_bytes + 1)
+    remaining = getattr(response, "length", None)
+    if len(body) <= max_bytes and remaining:
+        raise GatewayBlocked(f"truncated response ({remaining} bytes missing)")
+    return body
+
+
+def _urllib_transport(url: str, timeout: float, max_bytes: int):
+    with _OPENER.open(url, timeout=timeout) as r:  # https and host checked by Gateway.fetch
+        return r.status, _read_capped(r, max_bytes)
 
 
 class Gateway:
     def __init__(self, allowlist: dict[str, str], audit_path: Path | str = "store/audit.jsonl",
                  evaluator: Optional[Evaluator] = None,
-                 transport: Callable[[str, float], tuple[int, bytes]] = _urllib_transport,
+                 transport: Callable[[str, float, int], tuple[int, bytes]] = _urllib_transport,
                  timeout: float = 30, max_bytes: int = 20_000_000):
         self.allowlist = allowlist          # source_id -> exact hostname
         self.audit_path = Path(audit_path)
@@ -103,7 +133,17 @@ class Gateway:
         v = self.evaluator.check_request(req)
         if not v.allow:
             self._block(url, source_id, v.reason)
-        status, body = self.transport(url, self.timeout)
+        failure = None
+        try:
+            status, body = self.transport(url, self.timeout, self.max_bytes)
+        except GatewayBlocked as exc:
+            failure = (redact(str(exc)), "blocked")
+        except Exception as exc:  # network errors can echo the URL, so redact before logging
+            failure = (redact(f"{type(exc).__name__}: {exc}"), "failed")
+        if failure:
+            # Raised outside the except block so the raw error (and any secret in its
+            # URL) is not chained onto the traceback.
+            self._block(url, source_id, failure[0], failure[1])
         if len(body) > self.max_bytes:
             self._block(url, source_id, "response too large", "quarantined")
         v = self.evaluator.check_response(req, body)
@@ -125,6 +165,7 @@ def load_allowlist(path: Path | str = ROOT / "config" / "network_allowlist.yaml"
     return dict(yaml.safe_load(Path(path).read_text())["http_sources"])
 
 
-def default_gateway(audit_path: Path | str = ROOT / "store" / "audit.jsonl", evaluator=None) -> Gateway:
+def default_gateway(audit_path: Path | str | None = None, evaluator=None) -> Gateway:
     """The gateway every fetcher uses unless a test passes its own reader."""
+    audit_path = audit_path or ROOT / "store" / "audit.jsonl"
     return Gateway(load_allowlist(), audit_path=audit_path, evaluator=evaluator)

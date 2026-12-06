@@ -340,7 +340,7 @@ def test_default_client_passes_the_key_to_the_sdk(monkeypatch):
     captured = {}
 
     class FakeAnthropic:
-        def __init__(self, api_key):
+        def __init__(self, api_key, base_url=None):
             captured["api_key"] = api_key
 
     module = types.ModuleType("anthropic")

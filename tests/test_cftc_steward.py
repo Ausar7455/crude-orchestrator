@@ -345,14 +345,21 @@ def test_length_must_be_at_least_one():
         )
 
 
-def test_default_reader_hides_the_token_when_the_connection_fails(monkeypatch):
+def test_default_reader_hides_the_token_when_the_connection_fails(monkeypatch, tmp_path):
     import urllib.error
     import urllib.request
 
     def explode(req, timeout=30):
         raise urllib.error.URLError(req.full_url)
 
-    monkeypatch.setattr(urllib.request, "urlopen", explode)
+    import core.gateway
+
+    class Opener:
+        def open(self, url, timeout=30):
+            return explode(urllib.request.Request(url), timeout)
+
+    monkeypatch.setattr(core.gateway, "_OPENER", Opener())
+    monkeypatch.setattr(core.gateway, "ROOT", tmp_path)
     with pytest.raises(CftcError) as exc:
         fetch_crude_oil_cot(retrieved_at=RETRIEVED_AT, app_token="SECRETTOKEN")
     assert "SECRETTOKEN" not in str(exc.value)

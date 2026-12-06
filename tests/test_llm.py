@@ -45,7 +45,7 @@ def test_default_client_wraps_sdk(monkeypatch, tmp_path):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     seen = {}
     mod = types.ModuleType("anthropic")
-    mod.Anthropic = lambda api_key: seen.setdefault("key", api_key) and FakeInner("{}")
+    mod.Anthropic = lambda api_key, base_url: seen.setdefault("key", api_key) and FakeInner("{}")
     monkeypatch.setitem(sys.modules, "anthropic", mod)
     c = default_client(audit_path=tmp_path / "a.jsonl")
     assert isinstance(c, GuardedClient) and seen["key"] == "sk-test"
@@ -54,3 +54,19 @@ def test_default_client_requires_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
         default_client()
+
+def test_default_client_pins_base_url_and_refuses_overrides(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    seen = {}
+    mod = types.ModuleType("anthropic")
+    def make(api_key, base_url):
+        seen["base_url"] = base_url
+        return FakeInner("{}")
+    mod.Anthropic = make
+    monkeypatch.setitem(sys.modules, "anthropic", mod)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    default_client(audit_path=tmp_path / "a.jsonl")
+    assert seen["base_url"] == "https://api.anthropic.com"
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://evil.example.com")
+    with pytest.raises(GatewayBlocked, match="ANTHROPIC_BASE_URL"):
+        default_client(audit_path=tmp_path / "a.jsonl")
