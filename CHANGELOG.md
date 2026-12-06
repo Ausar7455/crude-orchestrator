@@ -17,3 +17,9 @@
   forecast.schema.json requires `track` and enforces each track's range (tests added).
 - Orchestrator, mechanism and base-rate agents updated; docs/HORIZONS.md.
 - Three position-track seasonal windows added as candidates.
+
+## 0.4.0 - 2026-12-06
+- core/gateway.py: single network door (allowlist, HTTPS, evaluator plug-in for
+  PHYLAX-NOUS, response quarantine, redacted audit log). Tests.
+- tests/test_no_direct_network.py: build fails if any other file imports a
+  network or LLM client. config/network_allowlist.yaml, docs/SECURITY_GATEWAY.md.
