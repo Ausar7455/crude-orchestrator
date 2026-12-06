@@ -65,3 +65,9 @@
   and the checker tried to fetch that name as a web address. All schemas in
   contracts/ are now loaded into a local registry, so references resolve from
   disk and never touch the network. Test added in tests/test_weekly.py.
+- Fix: the mechanism specialist was told to "return an evidence contract" but
+  never shown the schema, so it guessed field names and the contract was
+  rejected (missing contract_id, facts, mechanism ...). run/weekly.py now adds
+  the schemas each agent's reply is checked against to its system prompt:
+  evidence_contract + forecast for mechanism-crude, forecast for the
+  orchestrator. Test added in tests/test_weekly.py.

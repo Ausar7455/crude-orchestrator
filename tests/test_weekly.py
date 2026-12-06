@@ -364,3 +364,27 @@ def test_a_contract_that_carries_a_forecast_is_checked_against_the_local_forecas
 
     bad = dict(contract(), forecast=forecast(probability=1.5))
     assert _error_texts(bad, _CONTRACT) != []
+
+
+def test_agents_are_shown_the_schema_their_reply_is_checked_against(tmp_path):
+    # The mechanism specialist once replied without contract_id, facts, mechanism ...
+    # because it was told "return an evidence contract" but never shown the fields.
+    client = Scripted(happy_replies())
+    run(tmp_path, client)
+
+    mechanism = next(call for call in client.calls if "All arithmetic through calc" in call["system"])
+    contract_schema = json.loads(
+        (Path(__file__).parents[1] / "contracts" / "evidence_contract.schema.json").read_text()
+    )
+    for field in contract_schema["required"]:
+        assert f'"{field}"' in mechanism["system"]
+    assert "Forecast record" in mechanism["system"]  # the schema the contract's forecast points at
+
+    orchestrator_calls = [call for call in client.calls if call["model"] == "claude-opus-5-5"
+                          and "All arithmetic through calc" not in call["system"]
+                          and "Do not disagree to appear independent" not in call["system"]]
+    assert orchestrator_calls
+    assert all("Forecast record" in call["system"] for call in orchestrator_calls)
+
+    challenger = next(call for call in client.calls if "Do not disagree to appear independent" in call["system"])
+    assert "Evidence contract" not in challenger["system"]
