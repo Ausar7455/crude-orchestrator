@@ -377,3 +377,142 @@ def _redact(text: str, api_key: str) -> str:
     hidden = hidden.replace(quote_plus(api_key), "[redacted]")
     hidden = hidden.replace(quote(api_key, safe=""), "[redacted]")
     return hidden
+
+
+# --- Daily spot prices --------------------------------------------------------
+#
+# WTI at Cushing (RWTC) and Brent (RBRTE), in US dollars per barrel, one value
+# per trading day. EIA's NYMEX futures series (RCLC1-4) ended on 2024-04-05, so
+# there is no futures curve from EIA; spot gives the Brent-WTI spread and the
+# price trend.
+#
+# EIA posts these a few days late and we could not confirm its schedule. So
+# published_at is the time we fetched the value: the one time we know it was
+# public. The store keeps the first record for an id, so that stays "first seen".
+
+SPOT_ENDPOINT = "https://api.eia.gov/v2/petroleum/pri/spt/data/"
+SPOT_DAYS = 10
+SPOT_SERIES = ("RWTC", "RBRTE")
+_SPOT_GEOGRAPHY = {"RWTC": "Cushing, OK", "RBRTE": "Europe (Brent)"}
+_SPOT_UNITS = "$/BBL"
+
+
+def spot_source_url() -> str:
+    """Public address of the spot price request. Safe to store on a record."""
+    return _spot_url(api_key=None, length=None)
+
+
+def fetch_daily_spot_prices(
+    *,
+    api_key: str,
+    retrieved_at: datetime,
+    get_json: Callable[[str], dict] | None = None,
+    days: int = SPOT_DAYS,
+) -> StewardResult:
+    """Download WTI and Brent spot prices for the latest trading days."""
+    if not str(api_key).strip():
+        raise EiaError("EIA_API_KEY is missing")
+    if days < 1:
+        raise EiaError("days must be at least 1")
+    if retrieved_at.tzinfo is None:
+        raise ValueError("retrieved_at must be timezone-aware")
+
+    payload = _read(_spot_url(api_key=api_key, length=days * len(SPOT_SERIES)), api_key, get_json)
+    data = _data_rows(payload)
+    if data is None:
+        return StewardResult(open_issues=["EIA spot response was not a list of rows"])
+    if not data:
+        return StewardResult(open_issues=["EIA spot returned no rows"])
+
+    result = StewardResult()
+    seen: set[tuple[str, str]] = set()
+    for row in data:
+        record, rejection = _spot_row_to_record(row, retrieved_at=retrieved_at, seen=seen)
+        if rejection is not None:
+            result.rejected.append(rejection)
+        else:
+            result.records.append(record)
+    return result
+
+
+def fetch_eia_evidence(
+    *,
+    api_key: str,
+    retrieved_at: datetime,
+    get_json: Callable[[str], dict] | None = None,
+) -> StewardResult:
+    """Everything `python -m run` takes from EIA: the weekly balance and daily spot prices."""
+    balance = fetch_weekly_crude_balance(api_key=api_key, retrieved_at=retrieved_at, get_json=get_json)
+    spot = fetch_daily_spot_prices(api_key=api_key, retrieved_at=retrieved_at, get_json=get_json)
+    return StewardResult(
+        records=balance.records + spot.records,
+        rejected=balance.rejected + spot.rejected,
+        open_issues=balance.open_issues + spot.open_issues,
+    )
+
+
+def _spot_url(api_key: str | None, length: int | None) -> str:
+    pairs: list[tuple[str, str]] = [("frequency", "daily"), ("data[0]", "value")]
+    pairs.extend(("facets[series][]", code) for code in SPOT_SERIES)
+    if length is not None:
+        pairs.extend(
+            [
+                ("sort[0][column]", "period"),
+                ("sort[0][direction]", "desc"),
+                ("length", str(length)),
+            ]
+        )
+    if api_key is not None:
+        pairs.append(("api_key", api_key))
+    return SPOT_ENDPOINT + "?" + urlencode(pairs)
+
+
+def _spot_row_to_record(
+    row: object, *, retrieved_at: datetime, seen: set[tuple[str, str]]
+) -> tuple[dict | None, dict | None]:
+    if not isinstance(row, dict):
+        return None, {"period": None, "reason": "row is not an object"}
+
+    period_raw = row.get("period")
+    period = _parse_date(period_raw)
+    code = row.get("series")
+    if period is None:
+        return None, {"period": period_raw, "reason": f"{code}: period is not a YYYY-MM-DD date"}
+    period_key = period.isoformat()
+
+    def refuse(reason: str) -> tuple[None, dict]:
+        return None, {"period": period_key, "reason": f"{code}: {reason}"}
+
+    if code not in SPOT_SERIES:
+        return refuse("series is not WTI or Brent spot")
+    if period.weekday() >= 5:
+        return refuse("period is a weekend")
+    if period > retrieved_at.astimezone(EASTERN).date():
+        return refuse("period is after retrieved_at")
+    if (code, period_key) in seen:
+        return refuse("duplicate period")
+    value = _parse_value(row.get("value"))
+    if value is None:
+        return refuse("missing value")
+    if row.get("units") != _SPOT_UNITS:
+        return refuse(f"unexpected unit: {row.get('units')}")
+
+    seen.add((code, period_key))
+    record = {
+        "record_id": f"ev_PET_{code}_D_{period.strftime('%Y%m%d')}_first_release",
+        "source": "EIA",
+        "source_url": spot_source_url(),
+        "series_id": f"PET.{code}.D",
+        "observation_type": "price",
+        "value": value,
+        "unit": "USD/bbl",
+        "currency": "USD",
+        "geography": _SPOT_GEOGRAPHY[code],
+        "observation_period": {"start": period_key, "end": period_key},
+        "published_at": _iso_z(retrieved_at),
+        "retrieved_at": _iso_z(retrieved_at),
+        "vintage": "first_release",
+        "quality_flags": ["ok"],
+    }
+    _require_valid(record)
+    return record, None

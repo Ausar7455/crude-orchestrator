@@ -453,3 +453,113 @@ def test_a_blank_flow_is_rejected_not_stored_as_zero():
 def test_balance_weeks_must_be_at_least_one():
     with pytest.raises(EiaError):
         fetch_balance(balance_rows(), weeks=0)
+
+
+# --- Daily spot prices: WTI Cushing and Brent -------------------------------------
+
+from steward.eia import SPOT_SERIES, fetch_daily_spot_prices, fetch_eia_evidence, spot_source_url
+
+SPOT_RETRIEVED = datetime(2026, 12, 6, 8, 0, tzinfo=timezone.utc)
+
+
+def spot_rows(period="2026-12-01", wti="86.72", brent="98.28"):
+    return [
+        {"period": period, "series": "RWTC", "value": wti, "units": "$/BBL"},
+        {"period": period, "series": "RBRTE", "value": brent, "units": "$/BBL"},
+    ]
+
+
+def fetch_spot(rows, **kwargs):
+    seen = []
+
+    def get_json(url):
+        seen.append(url)
+        return payload(*rows)
+
+    result = fetch_daily_spot_prices(
+        api_key="SECRETKEY123", retrieved_at=SPOT_RETRIEVED, get_json=get_json, **kwargs
+    )
+    return result, seen
+
+
+def test_spot_covers_wti_and_brent():
+    assert SPOT_SERIES == ("RWTC", "RBRTE")
+
+
+def test_one_day_of_spot_gives_two_valid_price_records():
+    result, _ = fetch_spot(spot_rows())
+    assert result.rejected == []
+    by_series = {record["series_id"]: record for record in result.records}
+    assert set(by_series) == {"PET.RWTC.D", "PET.RBRTE.D"}
+    assert all(VALIDATOR.is_valid(record) for record in result.records)
+
+    wti = by_series["PET.RWTC.D"]
+    assert wti["record_id"] == "ev_PET_RWTC_D_20261201_first_release"
+    assert wti["observation_type"] == "price"
+    assert wti["unit"] == "USD/bbl"
+    assert wti["currency"] == "USD"
+    assert wti["value"] == pytest.approx(86.72)
+    assert wti["geography"] == "Cushing, OK"
+    assert by_series["PET.RBRTE.D"]["geography"] == "Europe (Brent)"
+    assert wti["source_url"] == spot_source_url()
+
+
+def test_spot_published_at_is_when_we_first_saw_it():
+    # EIA posts spot prices days late on a schedule we could not confirm.
+    # The only time we know the price was public is when we fetched it.
+    result, _ = fetch_spot(spot_rows())
+    assert {record["published_at"] for record in result.records} == {"2026-12-06T08:00:00Z"}
+
+
+def test_spot_asks_for_both_series_and_enough_rows_for_the_days():
+    _, seen = fetch_spot(spot_rows(), days=10)
+    query = parse_qs(urlsplit(seen[0]).query)
+    assert urlsplit(seen[0]).path == "/v2/petroleum/pri/spt/data/"
+    assert query["frequency"] == ["daily"]
+    assert query["facets[series][]"] == list(SPOT_SERIES)
+    assert query["length"] == ["20"]
+    assert "api_key" not in spot_source_url()
+
+
+def test_a_weekend_price_is_rejected():
+    result, _ = fetch_spot(spot_rows(period="2026-11-29"))  # Sunday
+    assert result.records == []
+    assert result.rejected[0] == {"period": "2026-11-29", "reason": "RWTC: period is a weekend"}
+
+
+def test_a_price_dated_after_the_fetch_is_rejected():
+    result, _ = fetch_spot(spot_rows(period="2026-12-07"))
+    assert result.records == []
+    assert result.rejected[0]["reason"] == "RWTC: period is after retrieved_at"
+
+
+def test_a_blank_price_is_rejected_not_stored_as_zero():
+    result, _ = fetch_spot(spot_rows(wti=""))
+    assert [record["series_id"] for record in result.records] == ["PET.RBRTE.D"]
+    assert result.rejected == [{"period": "2026-12-01", "reason": "RWTC: missing value"}]
+
+
+def test_a_spot_price_in_the_wrong_unit_is_rejected():
+    rows = spot_rows()
+    rows[1] = {**rows[1], "units": "$/GAL"}
+    result, _ = fetch_spot(rows)
+    assert result.rejected == [{"period": "2026-12-01", "reason": "RBRTE: unexpected unit: $/GAL"}]
+
+
+def test_spot_days_must_be_at_least_one():
+    with pytest.raises(EiaError):
+        fetch_spot(spot_rows(), days=0)
+
+
+def test_eia_evidence_joins_the_weekly_balance_and_spot_prices():
+    def get_json(url):
+        if "/pri/spt/" in url:
+            return payload(*spot_rows())
+        return payload(*balance_rows())
+
+    result = fetch_eia_evidence(api_key="SECRETKEY123", retrieved_at=SPOT_RETRIEVED, get_json=get_json)
+    ids = {record["record_id"] for record in result.records}
+    assert "ev_PET_WCESTUS1_W_20261127_first_release" in ids
+    assert "ev_PET_RWTC_D_20261201_first_release" in ids
+    assert len(result.records) == 7
+    assert result.rejected == []
