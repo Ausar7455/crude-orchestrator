@@ -177,3 +177,16 @@
 - scripts/install_reminder.ps1 sets a Windows scheduled task (Tuesday 5 pm,
   Wednesday 9 am) that starts scripts/weekly_estimates.cmd. No network access
   from Python, so no allowlist change.
+- steward/futures.py: NYMEX WTI (CL) official daily settlements per contract
+  month from Massive's free Futures Basic plan (personal, non-commercial use).
+  Each run asks for this month's contract and the next three (4 calls; the plan
+  allows 5 a minute), looking back ten days, and keeps only settlement_price,
+  session_end_date and ticker. The session still trading has no settlement and
+  is skipped. First fetch time is published_at. Problems and a missing
+  MASSIVE_API_KEY are warnings and never stop the run.
+- core/calcs.py daily_cl_m1_m2_spread: front month minus second month per day.
+  M1 is the earliest contract that settled that day, so an expiry needs no
+  calendar; the day-on-day change is None across a roll. Given to the agents as
+  cl_m1_m2_spread_<date> (tests/test_cl_m1_m2_spread.py).
+- Allowlist: massive_futures (api.massive.com), owner-approved 2026-12-10,
+  review in security/reviews/massive_futures.md.

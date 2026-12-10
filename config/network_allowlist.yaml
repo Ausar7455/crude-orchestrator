@@ -7,6 +7,7 @@ http_sources:
   gdelt_doc: api.gdeltproject.org       # GDELT DOC 2.0 news volume, no key; approved 2026-12-06
   fred_api: api.stlouisfed.org          # FRED REST API, key in FRED_API_KEY; approved 2026-12-06
   spr_doe: www.spr.doe.gov               # DOE SPR sale/exchange postings (JSON) and award PDFs, no key; approved 2026-12-10
+  massive_futures: api.massive.com      # Massive (formerly Polygon) Futures Basic: CL settlements, key in MASSIVE_API_KEY; approved 2026-12-10
   anthropic_api: api.anthropic.com      # used only through core/llm.py
 
 mcp_servers:

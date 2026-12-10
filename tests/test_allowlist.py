@@ -41,3 +41,8 @@ def test_gdelt_doc_api_is_allowlisted_with_a_review():
 def test_spr_doe_is_allowlisted_with_a_review():
     assert CFG["http_sources"]["spr_doe"] == "www.spr.doe.gov"
     assert (ROOT / "security" / "reviews" / "spr_doe.md").exists()
+
+
+def test_massive_is_allowlisted_with_a_review():
+    assert CFG["http_sources"]["massive_futures"] == "api.massive.com"
+    assert (ROOT / "security" / "reviews" / "massive_futures.md").exists()

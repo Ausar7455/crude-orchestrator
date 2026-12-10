@@ -233,6 +233,61 @@ def _difference(a, b):
     return None if a is None or b is None else a - b
 
 
+CL_SERIES_PREFIX = "NYMEX.CL."
+
+
+def daily_cl_m1_m2_spread(records: Iterable[dict]) -> list[dict]:
+    """WTI front month minus second month (CL M1 - M2), one entry per day, oldest first.
+
+    M1 is the earliest contract month that settled that day and M2 the next:
+    an expired contract has no more settlements, so the roll needs no calendar.
+    Positive means backwardation (prompt barrels dearer than later ones).
+
+    Each entry: date, m1_contract, m1_usd_bbl, m2_contract, m2_usd_bbl,
+    m1_minus_m2_usd_bbl (rounded to the cent), rolled (True when M1 is a different
+    contract from the previous day's), change_from_prior_usd_bbl (None for the
+    first day and across a roll, where the two spreads are different contracts),
+    and the two record ids. A day with fewer than two contracts is skipped. When a
+    settlement was published more than once, the latest published_at wins.
+    """
+    latest: dict[tuple[str, str], dict] = {}
+    for record in records:
+        if not str(record.get("series_id", "")).startswith(CL_SERIES_PREFIX):
+            continue
+        contract = record.get("contract") or {}
+        if contract.get("root") != "CL" or not contract.get("contract_month"):
+            continue
+        if record.get("unit") != SPOT_UNIT:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {SPOT_UNIT!r}")
+        key = (record["observation_period"]["end"], contract["contract_month"])
+        if key not in latest or _parse(record["published_at"]) > _parse(latest[key]["published_at"]):
+            latest[key] = record
+
+    days = []
+    previous = None
+    for day in sorted({day for day, _ in latest}):
+        months = sorted(month for d, month in latest if d == day)
+        if len(months) < 2:
+            continue
+        m1, m2 = latest[(day, months[0])], latest[(day, months[1])]
+        value = round(calendar_spread(m1["value"], m2["value"]), 2)
+        rolled = previous is not None and previous[0] != months[0]
+        change = None if previous is None or rolled else round(value - previous[1], 2)
+        days.append({
+            "date": day,
+            "m1_contract": months[0],
+            "m1_usd_bbl": m1["value"],
+            "m2_contract": months[1],
+            "m2_usd_bbl": m2["value"],
+            "m1_minus_m2_usd_bbl": value,
+            "rolled": rolled,
+            "change_from_prior_usd_bbl": change,
+            "records": [m1["record_id"], m2["record_id"]],
+        })
+        previous = (months[0], value)
+    return days
+
+
 def brier_score(probabilities: Sequence[float], outcomes: Sequence[int]) -> float:
     """Mean squared error of probability forecasts. 0 = perfect, 0.25 = coin flip."""
     if len(probabilities) != len(outcomes) or not probabilities:
