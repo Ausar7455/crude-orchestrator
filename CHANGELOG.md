@@ -390,3 +390,12 @@
   confirmed entries count unless asked. Routine maintenance and the year-end
   tax draw (ray_d18c792ec3) are seasonality and are not entered. Not yet used
   by the seasonal figures (E2b-2b).
+- E2b-2c, drafted disruption entries. config/regional_disruptions.yaml now
+  lists 20 events drafted by Claude from EIA, DOE, BSEE, PHMSA and news
+  pages, all status uncertain, so none changes any figure until the owner
+  checks its links and marks it confirmed: Gulf Coast refinery outages
+  (Gustav and Ike 2008, Isaac 2012, Harvey 2017, Laura 2020, the February 2021
+  freeze, Ida 2021), Gulf of Mexico offshore shut-ins (2008, Isaac, Nate,
+  Barry, Marco/Laura, Delta, Ida, Francine, Helene) and Keystone outages into
+  Cushing (2017, 2019, 2022, 2025). Each entry's notes say which figures are
+  estimates. No code change.

@@ -44,4 +44,380 @@
 #    evidence_urls: [https://www.eia.gov/...]
 #    status: uncertain
 
-disruptions: []
+# Entries below were drafted by Claude on 2026-12-10 for the owner to check. Every entry is
+# status: uncertain. Mark one confirmed only after reading its links.
+# capacity_lost_pct for refineries = peak capacity offline (or the drop in
+# Gulf Coast refinery inputs) divided by PADD 3 operable capacity, both
+# approximate; for upstream it is BSEE's peak share of federal Gulf of Mexico
+# oil production shut in. Restoration = the day the loss fell back below the
+# threshold (5%), estimated where the notes say so.
+
+disruptions:
+  - disruption_id: dis_2008_001
+    title: Hurricane Gustav shuts Louisiana refineries
+    location: gulf_coast
+    kind: refinery
+    cause: hurricane
+    capacity_lost_pct: 32
+    denominator: PADD 3 operable crude distillation capacity (about 8.4 million b/d in 2008)
+    start: 2008-08-30
+    restoration: 2008-09-11
+    storm_landfall: true
+    evidence_urls:
+      - https://www.energy.gov/sites/prod/files/Comparing%20the%20Energy%20Infrastructure%20Impacts%20of%20the%202005%20and%202008%20Hurricanes%20-%20February%202009.pdf
+      - https://www.energy.gov/sites/prod/files/edg/media/2008_SitRep_1_Gustav_90108_11am.pdf
+    status: uncertain
+    notes: >-
+      DOE: 14 refineries, 2.7 million b/d, mostly precautionary; all restored
+      about 10 days after landfall (2008-09-01). Start is an estimate (shutdowns
+      ahead of landfall).
+
+  - disruption_id: dis_2008_002
+    title: Hurricane Ike shuts Texas refineries
+    location: gulf_coast
+    kind: refinery
+    cause: hurricane
+    capacity_lost_pct: 46
+    denominator: PADD 3 operable crude distillation capacity (about 8.4 million b/d in 2008)
+    start: 2008-09-12
+    restoration: 2008-10-04
+    storm_landfall: true
+    evidence_urls:
+      - https://www.energy.gov/sites/prod/files/Comparing%20the%20Energy%20Infrastructure%20Impacts%20of%20the%202005%20and%202008%20Hurricanes%20-%20February%202009.pdf
+      - https://www.eia.gov/todayinenergy/detail.php?id=11491
+    status: uncertain
+    notes: >-
+      DOE: 15 refineries, 3.9 million b/d shut on 2008-09-14; three weeks
+      later only two remained shut. Restoration is an estimate (landfall
+      2008-09-13 plus three weeks).
+
+  - disruption_id: dis_2008_003
+    title: Hurricanes Gustav and Ike shut in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 90
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2008-08-30
+    restoration: 2008-12-31
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=11491
+      - https://www.eia.gov/todayinenergy/detail.php?id=22712
+    status: uncertain
+    notes: >-
+      PLACEHOLDER figures: the peak share and the restoration date are not yet
+      sourced. Ike damaged offshore platforms and pipelines and production took
+      months to come back. Check BSEE's 2008 shut-in statistics before confirming.
+
+  - disruption_id: dis_2012_001
+    title: Hurricane Isaac shuts in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 93
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2012-08-26
+    restoration: 2012-09-14
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=7750
+      - https://www.eia.gov/todayinenergy/detail.php?id=37212
+    status: uncertain
+    notes: >-
+      EIA: about 1.3 million b/d shut in at the peak; 17 days to return to
+      pre-storm levels. The 93% share is an estimate from 1.3 of about 1.4
+      million b/d; check BSEE. Start is when evacuations began (estimate).
+
+  - disruption_id: dis_2012_002
+    title: Hurricane Isaac shuts Louisiana refineries
+    location: gulf_coast
+    kind: refinery
+    cause: hurricane
+    capacity_lost_pct: 10
+    denominator: PADD 3 operable crude distillation capacity (about 8.9 million b/d in 2012)
+    start: 2012-08-28
+    restoration: 2012-09-07
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=7750
+      - https://www.eia.gov/todayinenergy/detail.php?id=7950
+    status: uncertain
+    notes: >-
+      EIA: five refineries shut on landfall day. Capacity share and restoration
+      are estimates; read the EIA recovery survey (id=7950) before confirming.
+
+  - disruption_id: dis_2017_001
+    title: Hurricane Harvey shuts Texas Gulf Coast refineries
+    location: gulf_coast
+    kind: refinery
+    cause: hurricane
+    capacity_lost_pct: 34
+    denominator: Gulf Coast gross refinery inputs, drop in the week ending 2017-09-01
+    start: 2017-08-25
+    restoration: 2017-10-04
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=32852
+      - https://www.eia.gov/petroleum/weekly/archive/2017/170908/includes/analysis_print.php
+      - https://www.eia.gov/todayinenergy/detail.php?id=33492
+    status: uncertain
+    notes: >-
+      EIA: Gulf Coast inputs fell 3.2 million b/d (34%), utilization 96% to
+      63%; 0.7 million b/d still offline on 2017-09-11; only one refinery
+      offline on 2017-10-04. Houston and Corpus Christi ports also closed;
+      this entry's weeks cover them.
+
+  - disruption_id: dis_2017_002
+    title: Hurricane Nate shuts in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 92.6
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2017-10-05
+    restoration: 2017-10-14
+    storm_landfall: true
+    evidence_urls:
+      - https://www.bsee.gov/newsroom/latest-news/statements-and-releases/press-releases/bsee-hurricane-nate-activity-statistics
+      - https://www.bsee.gov/newsroom/latest-news/statements-and-releases/press-releases/bsee-tropical-storm-nate-activity-final
+    status: uncertain
+    notes: >-
+      BSEE: 92.61% shut in on 2017-10-08, 19.63% on 2017-10-12, 0.72% in the
+      final report. Restoration (below 5%) is an estimate between those; start
+      is when evacuations began (estimate).
+
+  - disruption_id: dis_2019_001
+    title: Hurricane Barry shuts in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 72.8
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2019-07-11
+    restoration: 2019-07-22
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=41613
+      - https://bsee.gov/newsroom/latest-news/statements-and-releases/press-releases/bsee-tropical-storm-barry-activity-final
+    status: uncertain
+    notes: >-
+      BSEE: about 73% shut in on 2019-07-14/15; 19% on 2019-07-18; about 14%
+      later. Restoration (below 5%) is an estimate; check the BSEE final report.
+
+  - disruption_id: dis_2020_001
+    title: Hurricane Laura shuts Lake Charles and Beaumont/Port Arthur refineries
+    location: gulf_coast
+    kind: refinery
+    cause: hurricane
+    capacity_lost_pct: 24
+    denominator: PADD 3 operable crude distillation capacity (about 10 million b/d in 2020)
+    start: 2020-08-25
+    restoration: 2020-09-30
+    storm_landfall: true
+    evidence_urls:
+      - https://www.energy.gov/ceser/articles/hurricane-laura-situation-report-2
+      - https://www.energy.gov/ceser/articles/hurricane-laura-sitaution-report-3
+      - https://www.energy.gov/ceser/articles/tropical-depression-laura-situation-report-15
+    status: uncertain
+    notes: >-
+      DOE: about 2.4 million b/d shut ahead of the storm; Beaumont/Port Arthur
+      restarted within days, Lake Charles (about 0.67 million b/d, about 7%)
+      shut for several weeks. Restoration is an estimate; check DOE situation
+      report 15.
+
+  - disruption_id: dis_2020_002
+    title: Hurricanes Marco and Laura shut in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 84
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2020-08-23
+    restoration: 2020-09-07
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=45376
+      - https://www.bsee.gov/newsroom/latest-news/statements-and-releases/press-releases/bsee-monitors-gulf-of-mexico-oil-and-10
+    status: uncertain
+    notes: >-
+      EIA: the largest shut-in since 2008; BSEE: 14.4 million barrels lost over
+      15 days. The 84% peak is from memory and must be checked on the BSEE page.
+
+  - disruption_id: dis_2020_003
+    title: Hurricane Delta shuts in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 80
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2020-10-06
+    restoration: 2020-10-13
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/naturalgas/weekly/archivenew_ngwu/2020/10_08/
+      - https://www.bsee.gov/newsroom/latest-news/statements-and-releases/press-releases/bsee-monitors-gulf-of-mexico-oil-and-31
+    status: uncertain
+    notes: >-
+      BSEE: 80% of Gulf oil shut in the day before landfall (2020-10-09).
+      Start and restoration are estimates.
+
+  - disruption_id: dis_2021_001
+    title: Winter Storm Uri shuts Texas refineries
+    location: gulf_coast
+    kind: refinery
+    cause: freeze
+    capacity_lost_pct: 28
+    denominator: Gulf Coast gross refinery inputs, drop in the week ending 2021-02-19
+    start: 2021-02-14
+    restoration: 2021-03-12
+    storm_landfall: false
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=46936
+      - https://www.eia.gov/petroleum/weekly/archive/2021/210224/includes/analysis_print.php
+    status: uncertain
+    notes: >-
+      EIA: Gulf Coast inputs fell 2.4 million b/d (28%); DOE: 3.7 million b/d
+      (20% of US capacity) shut in, mostly Beaumont/Port Arthur, Houston and
+      Corpus Christi; some units damaged. Restoration is an estimate; Texas
+      onshore crude production was also cut and is not entered separately.
+
+  - disruption_id: dis_2021_002
+    title: Hurricane Ida shuts Louisiana refineries
+    location: gulf_coast
+    kind: refinery
+    cause: hurricane
+    capacity_lost_pct: 24
+    denominator: PADD 3 operable crude distillation capacity (about 9.8 million b/d in 2021)
+    start: 2021-08-28
+    restoration: 2021-09-24
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=49576
+      - https://www.eia.gov/petroleum/weekly/archive/2021/210909/includes/analysis_print.php
+    status: uncertain
+    notes: >-
+      EIA: at least nine refineries, about 2.3 million b/d, shut or cut; about
+      1.6 million b/d still offline on 2021-09-07. Phillips 66 Alliance (about
+      0.26 million b/d) never restarted. Restoration is an estimate.
+
+  - disruption_id: dis_2021_003
+    title: Hurricane Ida shuts in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 96
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2021-08-27
+    restoration: 2021-10-15
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=49576
+      - https://www.bsee.gov/newsroom/latest-news/statements-and-releases/press-releases/bsee-monitors-gulf-of-america-oil-and-50
+    status: uncertain
+    notes: >-
+      BSEE: 96% of Gulf oil shut in. Damage (e.g. a Shell hub) kept part of it
+      offline for weeks; restoration below 5% is an estimate.
+
+  - disruption_id: dis_2024_001
+    title: Hurricane Francine shuts in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 42
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2024-09-09
+    restoration: 2024-09-20
+    storm_landfall: true
+    evidence_urls:
+      - https://www.eia.gov/todayinenergy/detail.php?id=63104
+      - https://www.eia.gov/todayinenergy/detail.php?id=64045
+    status: uncertain
+    notes: >-
+      EIA: 42% shut in on 2024-09-12; ports handling over 95% of US crude
+      exports closed or restricted (not entered as a port event: share
+      suspended unknown). Start and restoration are estimates.
+
+  - disruption_id: dis_2024_002
+    title: Hurricane Helene shuts in Gulf of Mexico oil production
+    location: gulf_coast
+    kind: upstream
+    cause: hurricane
+    capacity_lost_pct: 29
+    denominator: federal Gulf of Mexico oil production (BSEE shut-in share)
+    start: 2024-09-24
+    restoration: 2024-09-30
+    storm_landfall: false
+    evidence_urls:
+      - https://www.eia.gov/todayinEnergy/detail.php?id=63264
+      - https://www.eia.gov/todayinenergy/detail.php?id=64045
+    status: uncertain
+    notes: >-
+      EIA: 29% (511,000 b/d) shut in. Landfall was in Florida, outside PADD 3.
+      Start and restoration are estimates.
+
+  - disruption_id: dis_2017_003
+    title: Keystone pipeline shut after South Dakota leak, no deliveries to Cushing
+    location: cushing
+    kind: pipeline_inbound
+    cause: mechanical
+    capacity_lost_pct: 15
+    denominator: pipeline capacity into Cushing (Keystone about 0.6 million b/d of roughly 4 million b/d, estimate)
+    start: 2017-11-16
+    restoration: 2017-11-28
+    evidence_urls:
+      - https://hartenergy.com/news/keystone-oil-pipeline-still-reduced-pressure-116012
+      - https://www.argusmedia.com/en/news/2400685-likely-months-before-keystone-crude-line-full-return
+    status: uncertain
+    notes: >-
+      12-day shutdown; restarted at reduced pressure, full rates only in May
+      2018. The Cushing inbound denominator is an estimate to be checked.
+
+  - disruption_id: dis_2019_002
+    title: Keystone pipeline shut after North Dakota leak
+    location: cushing
+    kind: pipeline_inbound
+    cause: mechanical
+    capacity_lost_pct: 15
+    denominator: pipeline capacity into Cushing (Keystone about 0.6 million b/d of roughly 4 million b/d, estimate)
+    start: 2019-10-29
+    restoration: 2019-11-10
+    evidence_urls:
+      - https://www.wowt.com/content/news/Keystone-pipeline-restarts-after-oil-leak-in-North-Dakota-564753362.html
+    status: uncertain
+    notes: >-
+      Restart date is from memory; the source confirms the restart but not
+      the day. Check whether the Cushing extension stopped too.
+
+  - disruption_id: dis_2022_001
+    title: Keystone pipeline shut after Kansas spill, Cushing extension down
+    location: cushing
+    kind: pipeline_inbound
+    cause: mechanical
+    capacity_lost_pct: 15
+    denominator: pipeline capacity into Cushing (Keystone about 0.6 million b/d of roughly 4 million b/d, estimate)
+    start: 2022-12-07
+    restoration: 2022-12-29
+    evidence_urls:
+      - https://fortune.com/2022/12/09/keystone-oil-pipeline-canada-us-shut-after-kansas-spill/
+      - https://tcenergy.com/testing/aarontest/ros/milepost-14-incident
+    status: uncertain
+    notes: >-
+      About 0.6 million b/d to Cushing halted; Cushing extension restarted
+      2022-12-29. The TC Energy link looks like a test page: find the official
+      incident page or PHMSA notice before confirming.
+
+  - disruption_id: dis_2025_001
+    title: Keystone pipeline shut after North Dakota leak
+    location: cushing
+    kind: pipeline_inbound
+    cause: mechanical
+    capacity_lost_pct: 15
+    denominator: pipeline capacity into Cushing (Keystone about 0.6 million b/d of roughly 4 million b/d, estimate)
+    start: 2025-04-08
+    restoration: 2025-04-14
+    evidence_urls:
+      - https://www.phmsa.dot.gov/news/south-bow-keystone-pipeline-updates
+      - https://fortune.com/2025/04/14/keystone-oil-pipeline-restart-canada-refineries-south-bow-north-dakota/
+    status: uncertain
+    notes: Restarted at reduced pressure after PHMSA approval.
