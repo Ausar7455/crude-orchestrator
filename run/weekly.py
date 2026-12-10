@@ -28,6 +28,8 @@ from core.calcs import (
     daily_brent_wti_spread,
     daily_cl_curve,
     regional_seasonal,
+    regional_seasonal_backtest,
+    regional_seasonal_surprise,
     events_as_of,
     spr_allocation_scenarios,
     spr_combined_pace,
@@ -571,6 +573,21 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "code_ref": "core.calcs.regional_seasonal",
             "result": {key: value for key, value in seasonal.items() if key != "records"},
             "records": seasonal["records"],
+        })
+    backtest = regional_seasonal_backtest(records)
+    if backtest is not None:
+        out.append({
+            "name": f"regional_seasonal_backtest_{backtest['week_ending']}",
+            "code_ref": "core.calcs.regional_seasonal_backtest",
+            "result": {key: value for key, value in backtest.items() if key != "records"},
+            "records": backtest["records"],
+        })
+        surprise = regional_seasonal_surprise(records, backtest=backtest)
+        out.append({
+            "name": f"regional_surprise_week_ending_{surprise['week_ending']}",
+            "code_ref": "core.calcs.regional_seasonal_surprise",
+            "result": {key: value for key, value in surprise.items() if key != "records"},
+            "records": surprise["records"],
         })
     for day in daily_brent_wti_spread(records):
         out.append({

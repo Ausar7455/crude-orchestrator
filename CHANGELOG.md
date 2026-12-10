@@ -359,3 +359,20 @@
 - agents/03-mechanism-crude.md: use that comparison to judge what is usual,
   quote mean and median, trust it less when they or 5y and 10y disagree, and
   treat "seasonally unusual" as different from a fundamental surprise.
+- E2b-1, out-of-sample test of the seasonal baseline (Ask Ray ray_b193674462:
+  choose the method by rolling out-of-sample forecasting). core/calcs.py
+  regional_seasonal_backtest with tests: every past regional week is a target,
+  its expected value comes only from earlier years, and a target counts for a
+  span only when all N earlier years have a week in the window. Per metric,
+  span and estimator (mean, median, trimmed mean): weeks, bias, mean absolute
+  error and RMSE, also on only the targets every span can test; code picks the
+  lowest error there once at least 52 weeks were tested, otherwise none.
+  regional_seasonal_surprise with tests: actual minus seasonal expected weekly
+  stock change for Cushing and PADD 3, summed over the last 3 and 4 weeks, for
+  every span and estimator plus the chosen one. regional_seasonal now shares
+  the window lookup (by date, so it stays fast); its results are unchanged.
+  Listed in the weekly run as regional_seasonal_backtest_<date> and
+  regional_surprise_week_ending_<date>. No schema change.
+- agents/03-mechanism-crude.md: prefer the chosen baseline, quote the surprise
+  figures without adding up weeks, and treat it as a surprise against the
+  season, not against analyst expectations.

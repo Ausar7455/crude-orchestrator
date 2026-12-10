@@ -5,6 +5,7 @@ but only this code computes them. Change only with a passing test.
 """
 from __future__ import annotations
 
+import math
 import statistics
 from datetime import date, datetime, timedelta
 from typing import Iterable, Sequence
@@ -290,14 +291,11 @@ def regional_seasonal(records: Iterable[dict], *, years: tuple[int, ...] = SEASO
     metrics = {}
     for metric in SEASONAL_METRICS:
         actual = latest[metric]
+        by_year = _prior_windows(by_day, target, metric, max(years))
         baselines = {}
         for span in years:
-            seen: list[tuple[int, float]] = []
-            for back in range(1, span + 1):
-                centre = _years_back(target, back)
-                for day, row in by_day.items():
-                    if abs((day - centre).days) <= SEASONAL_WINDOW_DAYS and row[metric] is not None:
-                        seen.append((centre.year, row[metric]))
+            seen = [(_years_back(target, back + 1).year, value)
+                    for back, values in enumerate(by_year[:span]) for value in values]
             baselines[f"{span}y"] = _seasonal_stats(actual, seen)
         metrics[metric] = {"actual": actual, "baselines": baselines}
 
@@ -309,6 +307,231 @@ def regional_seasonal(records: Iterable[dict], *, years: tuple[int, ...] = SEASO
     }
 
 
+def _prior_windows(by_day: dict, target: date, metric: str, span: int) -> list[list[float]]:
+    """The metric's values in the seasonal window 1..span years before target.
+
+    One list per year back (index 0 = one year back). Only earlier years are
+    read, never the target's own year, so an expected value built from these
+    is out of sample. Rows are looked up by date, so this stays fast.
+    """
+    out = []
+    for back in range(1, span + 1):
+        centre = _years_back(target, back)
+        values = []
+        for offset in range(-SEASONAL_WINDOW_DAYS, SEASONAL_WINDOW_DAYS + 1):
+            row = by_day.get(centre + timedelta(days=offset))
+            if row is not None and row[metric] is not None:
+                values.append(row[metric])
+        out.append(values)
+    return out
+
+
+SEASONAL_ESTIMATORS = ("mean", "median", "trimmed_mean")
+
+
+def _estimates(values: list[float]) -> dict:
+    """Mean, median and 10% trimmed mean of the values (None if there are none)."""
+    if not values:
+        return {name: None for name in SEASONAL_ESTIMATORS}
+    ordered = sorted(values)
+    n = len(ordered)
+    cut = int(n * SEASONAL_TRIM)
+    return {
+        "mean": statistics.mean(ordered),
+        "median": statistics.median(ordered),
+        "trimmed_mean": statistics.mean(ordered[cut:n - cut]),
+    }
+
+
+# Out-of-sample test of the seasonal baseline (Ask Ray ray_b193674462: choose
+# the method by rolling out-of-sample forecasting). A pick needs at least a
+# year of weeks tested on the same targets for every span.
+BACKTEST_MIN_WEEKS = 52
+
+
+def regional_seasonal_backtest(
+    records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS, min_weeks: int = BACKTEST_MIN_WEEKS,
+) -> dict | None:
+    """How well each seasonal baseline would have forecast past regional weeks.
+
+    Every week of weekly_regional_crude is a target. For each metric in
+    SEASONAL_METRICS and each span N in `years`, the expected value is the mean,
+    median and trimmed mean of the same calendar window (+/- SEASONAL_WINDOW_DAYS)
+    in the N years before the target, so only earlier years are used. A target
+    counts for a span only when each of those N years has at least one week in
+    the window and the target's own value is known. Error = actual - expected.
+    Per metric:
+      by_span      for each span: weeks tested, and per estimator bias (mean
+                   error; positive means the baseline was too low), mae (mean
+                   absolute error) and rmse (root mean squared error)
+      same_targets the same figures on only the targets every span can test, so
+                   5y and 10y are compared on the same weeks
+      chosen       the span and estimator with the lowest mae on same_targets
+                   (ties go to the shorter span, then mean, median, trimmed
+                   mean), or None when same_targets has fewer than min_weeks
+    The history is today's EIA values (latest at retrieval), not first releases,
+    so this measures the baseline method, not what was known each week.
+    Only the latest week's record ids are listed. None without a regional week.
+    """
+    if any(n < 1 for n in years):
+        raise ValueError("years must be at least 1")
+    rows = weekly_regional_crude(records)
+    if not rows:
+        return None
+    by_day = {date.fromisoformat(row["week_ending"]): row for row in rows}
+    longest = max(years)
+
+    metrics = {}
+    tested_days: list[str] = []
+    for metric in SEASONAL_METRICS:
+        errors = {span: [] for span in years}  # span -> [(week, {estimator: error})]
+        for row in rows:
+            actual = row[metric]
+            if actual is None:
+                continue
+            target = date.fromisoformat(row["week_ending"])
+            by_year = _prior_windows(by_day, target, metric, longest)
+            for span in years:
+                if not all(by_year[:span]):
+                    continue
+                expected = _estimates([v for values in by_year[:span] for v in values])
+                errors[span].append(
+                    (row["week_ending"], {name: actual - value for name, value in expected.items()})
+                )
+                tested_days.append(row["week_ending"])
+
+        common = set.intersection(*({week for week, _ in errors[span]} for span in years))
+        same = {"weeks": len(common)}
+        for span in years:
+            same[f"{span}y"] = _error_stats([e for week, e in errors[span] if week in common])
+        chosen = None
+        if common and len(common) >= min_weeks:
+            best = None
+            for span in years:
+                for name in SEASONAL_ESTIMATORS:
+                    mae = same[f"{span}y"][name]["mae"]
+                    if best is None or mae < best[0]:
+                        best = (mae, span, name)
+            chosen = {"span": f"{best[1]}y", "estimator": best[2], "mae": best[0], "weeks": len(common)}
+        metrics[metric] = {
+            "by_span": {f"{span}y": {"weeks": len(errors[span]), **_error_stats([e for _, e in errors[span]])}
+                        for span in years},
+            "same_targets": same,
+            "chosen": chosen,
+        }
+
+    return {
+        "week_ending": rows[-1]["week_ending"],
+        "first_target": min(tested_days) if tested_days else None,
+        "last_target": max(tested_days) if tested_days else None,
+        "window_days": SEASONAL_WINDOW_DAYS,
+        "min_weeks": min_weeks,
+        "metrics": metrics,
+        "records": list(rows[-1]["records"]),
+    }
+
+
+def _error_stats(errors: list[dict]) -> dict:
+    out = {}
+    for name in SEASONAL_ESTIMATORS:
+        values = [e[name] for e in errors]
+        if not values:
+            out[name] = {"bias": None, "mae": None, "rmse": None}
+            continue
+        out[name] = {
+            "bias": _rounded(statistics.mean(values)),
+            "mae": _rounded(statistics.mean(abs(v) for v in values)),
+            "rmse": _rounded(math.sqrt(statistics.mean(v * v for v in values))),
+        }
+    return out
+
+
+# Weeks summed for the cumulative surprise: one week misleads (Ask Ray).
+SURPRISE_WEEKS = (3, 4)
+SURPRISE_METRICS = ("cushing_change_kbbl", "padd3_change_kbbl")
+
+
+def regional_seasonal_surprise(
+    records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS, backtest: dict | None = None,
+) -> dict | None:
+    """Cumulative seasonal surprise in Cushing and Gulf Coast stocks.
+
+    For the last 3 and 4 weeks up to the latest regional week, sums the weekly
+    stock change (actual) and, for each span and estimator, the weekly change
+    minus its seasonal expected value from earlier years only (surprise; negative
+    means stocks drew more, or built less, than usual for the season).
+    A sum is None unless every week in it is there with a known change and, for
+    the surprise, at least one earlier-year value. `chosen` repeats the 3- and
+    4-week surprise of the span and estimator regional_seasonal_backtest picked
+    (computed here when not passed in), or is None when it picked none.
+    This is against the season, not against analyst expectations, and has no
+    adjustment for maintenance, exports, hurricanes or outages.
+    Cites the records of the weeks summed. None without a regional week.
+    """
+    if any(n < 1 for n in years):
+        raise ValueError("years must be at least 1")
+    rows = weekly_regional_crude(records)
+    if not rows:
+        return None
+    if backtest is None:
+        backtest = regional_seasonal_backtest(records, years=years)
+    by_day = {date.fromisoformat(row["week_ending"]): row for row in rows}
+    latest = date.fromisoformat(rows[-1]["week_ending"])
+    longest = max(SURPRISE_WEEKS)
+    recent = [by_day.get(latest - timedelta(days=DAYS_PER_WEEK * k)) for k in range(longest)]
+
+    metrics = {}
+    for metric in SURPRISE_METRICS:
+        weekly = []  # newest first: (actual, {span: {estimator: actual - expected}}) or None
+        for row in recent:
+            if row is None or row[metric] is None:
+                weekly.append(None)
+                continue
+            by_year = _prior_windows(by_day, date.fromisoformat(row["week_ending"]), metric, max(years))
+            gaps = {}
+            for span in years:
+                expected = _estimates([v for values in by_year[:span] for v in values])
+                gaps[f"{span}y"] = {
+                    name: None if value is None else row[metric] - value for name, value in expected.items()
+                }
+            weekly.append((row[metric], gaps))
+
+        entry = {}
+        for count in SURPRISE_WEEKS:
+            part = weekly[:count]
+            complete = None not in part
+            surprise = {}
+            for span in years:
+                surprise[f"{span}y"] = {}
+                for name in SEASONAL_ESTIMATORS:
+                    values = [gaps[f"{span}y"][name] for _, gaps in part] if complete else [None]
+                    surprise[f"{span}y"][name] = None if None in values else _rounded(sum(values))
+            entry[f"{count}w"] = {
+                "actual": _rounded(sum(actual for actual, _ in part)) if complete else None,
+                "surprise": surprise,
+            }
+        pick = backtest["metrics"][metric]["chosen"]
+        entry["chosen"] = None if pick is None else {
+            "span": pick["span"],
+            "estimator": pick["estimator"],
+            **{f"{count}w": entry[f"{count}w"]["surprise"][pick["span"]][pick["estimator"]]
+               for count in SURPRISE_WEEKS},
+        }
+        metrics[metric] = entry
+
+    ids = []
+    for row in recent:
+        for record_id in (row or {}).get("records", []):
+            if record_id not in ids:
+                ids.append(record_id)
+    return {
+        "week_ending": rows[-1]["week_ending"],
+        "weeks": list(SURPRISE_WEEKS),
+        "metrics": metrics,
+        "records": ids,
+    }
+
+
 def _years_back(day: date, years: int) -> date:
     try:
         return day.replace(year=day.year - years)
@@ -317,13 +540,11 @@ def _years_back(day: date, years: int) -> date:
 
 
 def _seasonal_stats(actual, seen: list[tuple[int, float]]) -> dict:
-    values = sorted(value for _, value in seen)
+    values = [value for _, value in seen]
     year_list = sorted({year for year, _ in seen})
     n = len(values)
-    mean = statistics.mean(values) if n else None
-    median = statistics.median(values) if n else None
-    cut = int(n * SEASONAL_TRIM)
-    trimmed = statistics.mean(values[cut:n - cut]) if n else None
+    estimates = _estimates(values)
+    mean, median, trimmed = estimates["mean"], estimates["median"], estimates["trimmed_mean"]
     stdev = statistics.stdev(values) if n >= 2 else None
     in_stdevs = None
     if actual is not None and mean is not None and stdev:
