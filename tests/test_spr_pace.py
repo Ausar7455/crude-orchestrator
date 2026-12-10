@@ -362,3 +362,71 @@ def test_each_row_carries_the_grades_and_sites_offered():
 def test_without_grades_and_sites_they_are_unknown():
     [row] = spr_delivery_pace(stocks() + [volume()], [sale()])
     assert row["grades"] is None and row["sites"] is None
+
+
+# Week-on-week change in the combined shortfall (item E1): a shortfall that
+# narrows is catch-up; one that keeps widening is a lasting delay.
+
+from core.calcs import spr_shortfall_change  # noqa: E402
+
+
+def a_week_later(spr_level):
+    """The overlapping releases one EIA week on, with the reserve at spr_level."""
+    records, events = overlapping()
+    return records + [spr("2026-12-11", spr_level)], events
+
+
+def test_a_shortfall_that_widens_means_the_reserve_drew_less_than_scheduled():
+    records, events = a_week_later(407000)
+    change = spr_shortfall_change(records, events)
+    assert change["latest_spr_week"] == "2026-12-11"
+    assert change["prior_spr_week"] == "2026-12-04"
+    assert change["event_ids"] == ["evt_2026_101", "evt_2026_102"]
+    # 10000 / 31 * 11 days plus the whole 1000, minus the 3000 drawn since 27 Nov
+    assert change["shortfall_kbbl"] == 1548.4
+    assert change["prior_shortfall_kbbl"] == 690.3
+    # due in the week: 10000 / 31 * 7 days plus 1000 / 10 * 4 days (5 to 8 Dec)
+    assert change["scheduled_in_week_kbbl"] == 2658.1
+    assert change["drawn_in_week_kbbl"] == 1800  # 408800 - 407000
+    assert change["change_kbbl"] == 858.1  # 2658.1 - 1800, unrounded first
+    assert change["week_vs_schedule"] == "slower"
+    assert sorted(change["records"]) == sorted([
+        "ev_DOE_SPR_2026_101", "ev_DOE_SPR_2026_102", "ev_PET_WCSSTUS1_W_20261127",
+        "ev_PET_WCSSTUS1_W_20261204", "ev_PET_WCSSTUS1_W_20261211",
+    ])
+
+
+def test_a_shortfall_that_narrows_means_catch_up():
+    records, events = a_week_later(404000)
+    change = spr_shortfall_change(records, events)
+    assert change["drawn_in_week_kbbl"] == 4800
+    assert change["change_kbbl"] == -2141.9
+    assert change["week_vs_schedule"] == "faster"
+
+
+def test_no_change_when_the_week_before_had_other_releases_under_way():
+    # On 27 Nov neither window had opened, so there is nothing to compare with.
+    records, events = overlapping()
+    assert spr_shortfall_change(records, events) is None
+
+
+def test_no_change_without_the_week_just_before():
+    records, events = a_week_later(407000)
+    gap = [r for r in records if r.get("record_id") != "ev_PET_WCSSTUS1_W_20261204"]
+    assert spr_shortfall_change(gap, events) is None
+
+
+def test_the_combined_figure_can_be_read_at_an_earlier_week():
+    records, events = a_week_later(407000)
+    earlier = spr_combined_pace(records, events, week="2026-12-04")
+    assert earlier["latest_spr_week"] == "2026-12-04"
+    assert earlier["shortfall_kbbl"] == 690.3
+
+
+def test_the_weekly_run_lists_the_shortfall_change():
+    from run.weekly import _calculations
+
+    records, events = a_week_later(407000)
+    [calc] = [c for c in _calculations(records, events) if c["code_ref"] == "core.calcs.spr_shortfall_change"]
+    assert calc["name"] == "spr_shortfall_change_2026-12-11"
+    assert calc["result"]["week_vs_schedule"] == "slower"

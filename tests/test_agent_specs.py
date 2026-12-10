@@ -22,6 +22,8 @@ def test_the_mechanism_agent_has_the_spr_checklist():
         "even pace",
         "delayed or lost",
         "refinery runs and imports",
+        "spr_shortfall_change_<date>",
+        "lasting delay",
     ):
         assert phrase in text, phrase
 
@@ -86,6 +88,7 @@ def test_the_mechanism_agent_ranks_where_the_barrels_were_offset():
         "mixed or unresolved",
         "no seasonal baseline",
         "before stocks do",
+        "four-week",
     ):
         assert phrase in text, phrase
 

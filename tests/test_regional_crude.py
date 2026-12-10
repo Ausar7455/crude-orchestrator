@@ -81,3 +81,38 @@ def test_other_series_are_ignored_and_a_wrong_unit_is_refused():
     assert weekly_regional_crude([other]) == []
     with pytest.raises(ValueError):
         weekly_regional_crude([rec("imports", "2026-12-04", 1139, unit="thousand barrels")])
+
+
+# Ask Ray, 2026-12-10: one week misleads. Four-week changes for the stocks and
+# four-week averages for the flows smooth single-week noise (item E1).
+
+
+def four_weeks():
+    return (week("2026-11-06", 26000, 235000, 900, 9700) + week("2026-11-13", 25800, 236500, 1000, 9800)
+            + week("2026-11-20", 25500, 236000, 800, 9900) + week("2026-11-27", 25023, 237861, 737, 9905)
+            + week("2026-12-04", 24491, 243879, 1139, 9858))
+
+
+def test_four_week_changes_and_averages():
+    last = weekly_regional_crude(four_weeks())[-1]
+    assert last["cushing_change_4w_kbbl"] == -1509  # 24491 - 26000 (6 Nov): four weekly changes
+    assert last["padd3_change_4w_kbbl"] == 8879  # 243879 - 235000
+    # (1000 + 800 + 737 + 1139) / 4 and (9800 + 9900 + 9905 + 9858) / 4
+    assert last["padd3_imports_avg_4w_kbd"] == 919
+    assert last["padd3_refinery_input_avg_4w_kbd"] == 9865.8
+    assert "ev_PET_W_EPC0_SAX_YCUOK_MBBL_W_20261106" in last["records"]
+    assert "ev_PET_WCEIMP32_W_20261120" in last["records"]
+    assert "ev_PET_WCEIMP32_W_20261106" not in last["records"]
+    assert len(last["records"]) == len(set(last["records"]))
+
+
+def test_four_week_figures_need_every_week():
+    rows = weekly_regional_crude([r for r in four_weeks() if "20261120" not in r["record_id"]])
+    last = rows[-1]
+    assert last["padd3_imports_avg_4w_kbd"] is None
+    assert last["padd3_refinery_input_avg_4w_kbd"] is None
+    # the change needs only this week and four weeks before
+    assert last["cushing_change_4w_kbbl"] == -1509
+    early = weekly_regional_crude(four_weeks())[1]
+    assert early["cushing_change_4w_kbbl"] is None
+    assert early["padd3_imports_avg_4w_kbd"] is None

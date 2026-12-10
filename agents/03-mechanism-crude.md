@@ -40,7 +40,8 @@ Rules:
   first on Gulf Coast sour crude. It reaches Cushing, the WTI delivery point, only
   if refiners then take fewer barrels from Cushing, so it is not by itself evidence
   for a Cushing build or a lower M1-M2. Read regional_crude_week_ending_<date>
-  over several weeks, not one, for where the barrels were offset: PADD 3 imports
+  over several weeks, not one, for where the barrels were offset (its four-week
+  changes and averages, the *_4w_* keys, smooth one week's noise): PADD 3 imports
   down with runs steady suggests import replacement; PADD 3 runs up with imports
   steady suggests refinery absorption (higher runs add crude demand and do not by
   themselves weaken M1-M2); neither moving enough, while Cushing builds or draws
@@ -59,7 +60,10 @@ Rules:
   lower runs suggest buyers deferring for weak demand, which offsets the missing
   supply; higher imports cushion it. Against scheduled deliveries, missing
   barrels mean smaller builds or larger draws in commercial stocks and support
-  M1-M2, not one-for-one.
+  M1-M2, not one-for-one. spr_shortfall_change_<date> gives the latest week:
+  faster than schedule narrows the shortfall (catch-up); slower widens it, and a
+  shortfall that keeps widening week after week points to a lasting delay. One
+  week is not a trend.
 - Swing track (2-10 days): forecast fast links (calendar spreads, Brent-WTI,
   cracks, next EIA print versus consensus), not slow inventory effects.
 - Position track (17-120 days): forecast slow links (inventory trend versus the
