@@ -57,6 +57,7 @@ CRUDE_BALANCE_SERIES = {
     "PET.WCRIMUS2.W": ("imports", "thousand b/d"),
     "PET.WCREXUS2.W": ("exports", "thousand b/d"),
     "PET.WCRRIUS2.W": ("refinery_inputs", "thousand b/d"),
+    "PET.WCSSTUS1.W": ("spr_stocks", "thousand barrels"),
 }
 DAYS_PER_WEEK = 7
 
@@ -69,8 +70,14 @@ def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
       flow_balance_kbd          production + imports - exports - refinery inputs
       implied_stock_change_kbbl seven days of that flow
       reported_stock_change_kbbl stocks minus last week's stocks
-      unexplained_kbbl          reported minus implied (EIA's "adjustment" mostly)
-    A week with any piece missing is skipped. When a value was published more
+      unexplained_kbbl          reported minus implied
+    When Strategic Petroleum Reserve stocks are there for both weeks, also:
+      spr_stock_change_kbbl     SPR stocks minus last week's
+      total_stock_change_kbbl   reported (commercial) change plus the SPR change
+      unexplained_incl_spr_kbbl total change minus implied; what is left is
+                                mostly EIA's "adjustment", which it does not
+                                publish weekly through its API
+    Otherwise those three are None. A week with any other piece missing is skipped. When a value was published more
     than once, the latest published_at wins. Records of other series are ignored.
     """
     latest: dict[tuple[str, str], dict] = {}
@@ -96,6 +103,13 @@ def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
         flow = value["production"] + value["imports"] - value["exports"] - value["refinery_inputs"]
         reported = value["stocks"] - latest[("stocks", prior)]["value"]
         implied = flow * DAYS_PER_WEEK
+        spr_change = total = unexplained_spr = None
+        spr_keys = [("spr_stocks", week), ("spr_stocks", prior)]
+        if all(key in latest for key in spr_keys):
+            spr_change = latest[spr_keys[0]]["value"] - latest[spr_keys[1]]["value"]
+            total = reported + spr_change
+            unexplained_spr = -balance_residual(implied, 0, 0, 0, 0, total)
+            needed += spr_keys
         weeks.append({
             "week_ending": week,
             "flow_balance_kbd": flow,
@@ -103,6 +117,9 @@ def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
             "reported_stock_change_kbbl": reported,
             # balance_residual gives implied minus reported; this is the other way round.
             "unexplained_kbbl": -balance_residual(implied, 0, 0, 0, 0, reported),
+            "spr_stock_change_kbbl": spr_change,
+            "total_stock_change_kbbl": total,
+            "unexplained_incl_spr_kbbl": unexplained_spr,
             "records": [latest[key]["record_id"] for key in needed],
         })
     return weeks

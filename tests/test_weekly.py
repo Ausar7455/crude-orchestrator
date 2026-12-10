@@ -616,6 +616,25 @@ def test_agents_receive_the_crude_balance_computed_in_core(tmp_path):
         assert len(calc["records"]) == 6
 
 
+def test_agents_receive_the_balance_with_the_spr_change(tmp_path):
+    from tests.test_crude_balance import with_spr
+
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in with_spr():
+            store.append_evidence(dict(record, published_at="2026-12-04T15:30:00Z",
+                                       retrieved_at="2026-12-04T16:00:00Z",
+                                       observation_type="flow" if record["unit"] == "thousand b/d" else "stock",
+                                       quality_flags=["ok"]))
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        [calc] = user_data(call)["calculations"]
+        assert calc["result"]["spr_stock_change_kbbl"] == -3386
+        assert calc["result"]["unexplained_incl_spr_kbbl"] == 1222
+        assert len(calc["records"]) == 8
+
+
 def test_agents_are_told_to_use_the_calculations_not_their_own_sums(tmp_path):
     client = Scripted(happy_replies())
     run(tmp_path, client)
