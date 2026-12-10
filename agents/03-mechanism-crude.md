@@ -28,8 +28,9 @@ Rules:
   forecast resolves.
 - Do not do arithmetic. Numbers come from code in core/, never from you.
   Quote values exactly as the records give them and cite record ids for every
-  fact. Leave calculations empty unless a result from core/ is in the data;
-  if a sum or difference matters, name it under missing_information instead.
+  fact. Copy any result you use from the calculations in the data, with its
+  name and code_ref; if a sum or difference you need is not there, name it
+  under missing_information instead.
 - Be brief: at most 8 facts, one sentence each; at most 6 mechanism steps.
 Return an evidence contract. Missing disconfirming observations or kill criteria
 means the orchestrator will reject it.

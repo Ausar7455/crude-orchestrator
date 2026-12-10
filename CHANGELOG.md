@@ -118,3 +118,62 @@
   calc tool in this run, AGENTS.md rule 2). It quotes record values, leaves
   calculations empty unless core/ supplied a result, and keeps the contract
   short. Every agent is asked for compact JSON, so replies fit the token limit.
+- core/calcs.py: new weekly_crude_balance. From the EIA weekly records it
+  computes, per week, the flow balance (production + imports - exports -
+  refinery inputs, kb/d), the stock change that flow implies, the reported
+  stock change, and what the flows do not explain. Tests in
+  tests/test_crude_balance.py. The weekly runner sends these results to every
+  agent as `calculations`, and every agent is told to quote them and not to do
+  arithmetic (AGENTS.md rule 2).
+- core/calcs.py: new daily_brent_wti_spread. For each day with both EIA spot
+  prices it gives Brent minus WTI (USD/bbl, to the cent) and the change from
+  the previous such day. Tests in tests/test_brent_wti_spread.py. The weekly
+  runner adds these to `calculations` for every agent.
+- steward/eia.py: the weekly balance request now also fetches Strategic
+  Petroleum Reserve stocks (PET.WCSSTUS1.W, thousand barrels). core/calcs.py
+  weekly_crude_balance adds spr_stock_change_kbbl, total_stock_change_kbbl
+  (commercial plus SPR) and unexplained_incl_spr_kbbl when both weeks' SPR
+  levels are there, and None otherwise. An SPR release adds barrels that are
+  not production or imports, so it showed up as unexplained. EIA's crude
+  "adjustment" is not published weekly through its API (monthly only), so it
+  is not fetched.
+- DOE SPR notices, typed in by the owner. DOE publishes no feed of SPR sales,
+  exchanges or loans, so config/spr_notices.yaml holds them by hand (empty to
+  start). steward/spr_notices.py checks each one (https link on energy.gov or
+  spr.doe.gov, positive volume, delivery window in order, dated history with a
+  timezone, no "rumored") and makes one evidence record (series
+  DOE.SPR.SALE/EXCHANGE/LOAN, thousand barrels) and one event. `python -m run`
+  saves new notices and new status entries, and stops with a message if a
+  saved notice was edited. No network access, so no allowlist change.
+- Schema: contracts/event.schema.json instrument gains "spr_release" (test in
+  tests/test_spr_notices.py).
+- Point-in-time for events: core/calcs.py events_as_of keeps only history
+  entries at or before the run's cutoff and sets the status from the last one;
+  run/weekly.py now passes the ledger through it (tests/test_events_as_of.py).
+  Before, agents saw every event whatever its date.
+- steward/spr_postings.py: fetches DOE SPR sale and exchange postings every run
+  from www.spr.doe.gov (JSON lists behind the public notice pages, plus each
+  posting's award and request-for-proposal PDFs). Code reads the barrels awarded
+  and "as of" date, and the delivery months in RFP section B.1, by fixed
+  patterns; a model never reads the PDFs. Each posting becomes evidence records
+  and an spr_release event ("proposed", then "enacted" once awarded). First-seen
+  time is the publication time. Problems are warnings and never stop the run.
+- run/main.py saves fetched SPR events append-only: a new snapshot only when the
+  status changes or a new record backs it.
+- Allowlist: spr_doe (www.spr.doe.gov), owner-approved 2026-12-10, review in
+  security/reviews/spr_doe.md. New dependency: pypdf.
+- Weekly API crude change and consensus, typed in by the owner. Neither has a
+  free feed, so `python -m run.enter_estimates` opens the two free calendar
+  pages, suggests the week, asks for two numbers in million barrels and adds
+  them to store/weekly_estimates.yaml (kept out of git) with the time typed,
+  which is used as published_at. steward/weekly_estimates.py checks each entry
+  (Friday week ending, known figure, a number no larger than 50 million
+  barrels, entered_at with a timezone and not in the future, https link) and
+  makes one evidence record in thousand barrels. `python -m run` saves new ones
+  and stops with a message if a saved one was edited.
+- core/calcs.py weekly_stock_surprise: API minus consensus, EIA minus consensus
+  and EIA minus API, per week, in thousand barrels; given to the agents as
+  stock_surprise_week_ending_<date> (tests/test_stock_surprise.py).
+- scripts/install_reminder.ps1 sets a Windows scheduled task (Tuesday 5 pm,
+  Wednesday 9 am) that starts scripts/weekly_estimates.cmd. No network access
+  from Python, so no allowlist change.
