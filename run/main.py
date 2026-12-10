@@ -325,8 +325,9 @@ def _save_postings(store, events: list[dict]) -> None:
     """Save fetched SPR events, keeping each one's history append-only.
 
     A fetched event carries one history entry dated this run. It is saved when
-    new; after that, a snapshot is added only when the status changes or a new
-    record backs it, by adding this run's entry to the stored history.
+    new; after that, a snapshot is added only when the status changes, a new
+    record backs it, or its release terms change, by adding this run's entry to
+    the stored history.
     """
     for event in events:
         snapshots = store.event_snapshots(event["event_id"])
@@ -335,7 +336,8 @@ def _save_postings(store, events: list[dict]) -> None:
             continue
         stored = snapshots[-1]
         new_sources = [s for s in event["primary_sources"] if s not in stored["primary_sources"]]
-        if event["status"] == stored["status"] and not new_sources:
+        same_terms = event.get("spr_terms") == stored.get("spr_terms")
+        if event["status"] == stored["status"] and not new_sources and same_terms:
             continue
         store.append_event({
             **event,

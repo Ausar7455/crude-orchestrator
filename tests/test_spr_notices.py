@@ -166,3 +166,64 @@ def test_the_shipped_file_loads_cleanly():
     path = Path(__file__).resolve().parents[1] / "config" / "spr_notices.yaml"
     result = load_spr_notices(path, retrieved_at=RETRIEVED_AT)
     assert result.rejected == []
+
+
+# --- Release terms ------------------------------------------------------------
+
+
+def test_a_sale_notice_carries_its_type_and_the_authority_typed_in(tmp_path):
+    text = NOTICE.replace("    action: sale\n", "    action: sale\n    authority: emergency\n")
+    [event] = load(tmp_path, text).events
+    assert validator("event.schema.json").is_valid(event)
+    assert event["spr_terms"] == {
+        "release_type": "sale",
+        "authority": "emergency",
+        "earliest_return_month": None,
+        "latest_return_month": None,
+    }
+
+
+def test_authority_left_out_is_unknown(tmp_path):
+    [event] = load(tmp_path).events
+    assert event["spr_terms"]["authority"] == "unknown"
+
+
+def test_an_unknown_authority_is_refused(tmp_path):
+    reason = reason_for(tmp_path, "    action: sale\n", "    action: sale\n    authority: rumour\n")
+    assert "authority must be one of" in reason
+
+
+def test_an_exchange_notice_keeps_its_return_months(tmp_path):
+    text = NOTICE.replace("    action: sale\n",
+                          "    action: exchange\n    return_start: 2027-04\n    return_end: 2029-12\n")
+    [event] = load(tmp_path, text).events
+    assert event["spr_terms"]["release_type"] == "exchange"
+    assert (event["spr_terms"]["earliest_return_month"], event["spr_terms"]["latest_return_month"]) == (
+        "2027-04", "2029-12")
+
+
+def test_a_sale_cannot_have_return_months(tmp_path):
+    reason = reason_for(tmp_path, "    action: sale\n", "    action: sale\n    return_start: 2027-04\n")
+    assert "only an exchange or loan" in reason
+
+
+def test_return_months_must_look_like_a_month_and_be_in_order(tmp_path):
+    bad = reason_for(tmp_path, "    action: sale\n", "    action: loan\n    return_start: April 2027\n")
+    assert "like 2027-04" in bad
+    backwards = reason_for(tmp_path, "    action: sale\n",
+                           "    action: loan\n    return_start: 2029-12\n    return_end: 2027-04\n")
+    assert "return_end is before return_start" in backwards
+
+
+def test_the_event_schema_refuses_an_unknown_release_type():
+    event = {
+        "event_id": "evt_2026_101", "title": "SPR sale", "instrument": "spr_release", "status": "enacted",
+        "disruption_type": "none", "primary_sources": ["ev_x"], "history": [],
+        "spr_terms": {"release_type": "gift", "authority": "unknown",
+                      "earliest_return_month": None, "latest_return_month": None},
+    }
+    assert not validator("event.schema.json").is_valid(event)
+    event["spr_terms"]["release_type"] = "loan"
+    assert validator("event.schema.json").is_valid(event)
+    event["spr_terms"]["earliest_return_month"] = "2027-4"
+    assert not validator("event.schema.json").is_valid(event)

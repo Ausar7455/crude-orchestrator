@@ -57,6 +57,13 @@ _AWARD = re.compile(
 )
 _MONTH = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(\d{2})\b")
 _MONTHS = {name: i for i, name in enumerate(calendar.month_abbr) if name}
+# An exchange RFP has one table per site whose header names four return periods,
+# e.g. "RP1 RP2 RP3 RP4 ... Jan - Mar 2029 ... Oct 2029".
+_RETURN_HEADER = re.compile(r"RP1\s+RP2\s+RP3\s+RP4")
+_RETURN_TOKEN = re.compile(
+    r"\b(?:(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
+    r"Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)|(20\d\d))\b"
+)
 # Headings, not table-of-contents lines (those are followed by dots).
 _B1 = re.compile(r"B\.1\s+INTRODUCTION(?!\s*\.)")
 _B2 = re.compile(r"B\.2\s+DESCRIPTION(?!\s*\.)")
@@ -77,18 +84,52 @@ def award_from_text(text: str) -> tuple[str, int] | None:
     return as_of.isoformat(), int(match.group(2).replace(",", ""))
 
 
-def delivery_months(text: str) -> tuple[str, str] | None:
-    """(first day, last day) of the delivery months in section B.1 of an RFP, or None."""
+def _section_b1(text: str) -> str | None:
+    """Section B.1 of an RFP (the introduction), or None."""
     start = _B1.search(text)
     if start is None:
         return None
     end = _B2.search(text, start.end())
-    section = text[start.end(): end.start() if end else len(text)]
+    return text[start.end(): end.start() if end else len(text)]
+
+
+def delivery_months(text: str) -> tuple[str, str] | None:
+    """(first day, last day) of the delivery months in section B.1 of an RFP, or None."""
+    section = _section_b1(text)
+    if section is None:
+        return None
     months = sorted({(2000 + int(yy), _MONTHS[mon]) for mon, yy in _MONTH.findall(section)})
     if not months:
         return None
     (y0, m0), (y1, m1) = months[0], months[-1]
     return date(y0, m0, 1).isoformat(), date(y1, m1, calendar.monthrange(y1, m1)[1]).isoformat()
+
+
+def return_months(text: str) -> tuple[str, str] | None:
+    """(earliest, latest) return month, as YYYY-MM, from the return-period tables in B.1.
+
+    Each table header lists periods like "Jan - Mar 2029" or "Apr 2027 - June 2027",
+    then the delivery rows begin ("Nov-26"). A month takes the next year written
+    after it. The award does not say which period each contractor chose, so this
+    is the range the returns can fall in. None when no table reads.
+    """
+    section = _section_b1(text)
+    if section is None:
+        return None
+    found = []
+    for header in _RETURN_HEADER.finditer(section):
+        rows = _MONTH.search(section, header.end())
+        segment = section[header.end(): rows.start() if rows else len(section)]
+        pending = []
+        for name, year in _RETURN_TOKEN.findall(segment):
+            if name:
+                pending.append(_MONTHS[name[:3]])
+            else:
+                found += [(int(year), month) for month in pending]
+                pending = []
+    if not found:
+        return None
+    return "%04d-%02d" % min(found), "%04d-%02d" % max(found)
 
 
 def fetch_spr_postings(
@@ -181,12 +222,15 @@ def _one_posting(posting, kind, list_url, retrieved_at, read, to_text, result) -
                 "observation_period": {"start": as_of, "end": as_of},
             })
 
-    window = None
+    window = returns = None
     if rfp_url is not None:
         rfp = _read_pdf(rfp_url, read, to_text, title, "request for proposal", result)
         window = delivery_months(rfp) if rfp is not None else None
+        returns = return_months(rfp) if rfp is not None and kind == "exchange" else None
     if window is None:
         result.warnings.append(f"{title}: delivery window could not be read; left unknown")
+    if kind == "exchange" and returns is None:
+        result.warnings.append(f"{title}: return periods could not be read; left unknown")
 
     status = "enacted" if award_url is not None else "proposed"
     event = {
@@ -203,6 +247,13 @@ def _one_posting(posting, kind, list_url, retrieved_at, read, to_text, result) -
         "disruption_type": "none",
         "expected_lags": {"delivery_window": f"{window[0]} to {window[1]}" if window else "unknown"},
         "primary_sources": [r["record_id"] for r in records],
+        # DOE's documents do not say why a release happened; a typed-in notice can.
+        "spr_terms": {
+            "release_type": kind,
+            "authority": "unknown",
+            "earliest_return_month": returns[0] if returns else None,
+            "latest_return_month": returns[1] if returns else None,
+        },
         "history": [{"at": seen, "status": status, "source_record": records[-1]["record_id"]}],
     }
     for record in records:

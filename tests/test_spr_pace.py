@@ -326,3 +326,26 @@ def test_the_weekly_run_lists_the_combined_figure():
     assert calc["name"] == "spr_combined_pace_2026-12-04"
     assert calc["result"]["shortfall_kbbl"] == 690.3
     assert len(calc["records"]) == 4
+
+
+# Release terms travel with the pace, so the agents can tell a sale from an exchange.
+
+
+def test_the_pace_carries_the_release_terms():
+    terms = {"release_type": "exchange", "authority": "unknown",
+             "earliest_return_month": "2027-04", "latest_return_month": "2029-12"}
+    [row] = spr_delivery_pace(stocks() + [volume()], [dict(sale(), spr_terms=terms)])
+    assert row["release_type"] == "exchange"
+    assert row["authority"] == "unknown"
+    assert row["earliest_return_month"] == "2027-04"
+    assert row["latest_return_month"] == "2029-12"
+
+
+def test_without_terms_the_type_comes_from_the_volume_series():
+    award = volume(series_id="DOE.SPR.EXCHANGE.AWARDED")
+    [row] = spr_delivery_pace(stocks() + [award], [sale()])
+    assert row["release_type"] == "exchange"
+    assert row["authority"] == "unknown"
+    assert row["earliest_return_month"] is None
+    [row] = spr_delivery_pace(stocks() + [volume()], [sale()])
+    assert row["release_type"] == "sale"

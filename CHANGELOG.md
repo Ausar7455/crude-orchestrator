@@ -245,3 +245,20 @@
   project. `python -m run.ask_ray` lists open questions, adds one by hand, or
   saves a pasted answer. The agents never read the answers. docs/ASK_RAY.md.
 - run/weekly.py: the final decision keeps the orchestrator's disagreement_class.
+- contracts/event.schema.json: optional spr_terms on SPR events: release_type
+  (sale, exchange, loan), authority (congressional_mandate, emergency, other,
+  unknown) and, for an exchange or loan, earliest_return_month and
+  latest_return_month (YYYY-MM). Tests in tests/test_spr_notices.py.
+- steward/spr_postings.py return_months: the range of return periods in the
+  RFP's section B.1 tables (the award does not say which period each contractor
+  chose). Postings carry spr_terms; authority stays unknown because DOE's
+  documents do not give it. run/main.py saves a new snapshot when a posting's
+  terms change.
+- steward/spr_notices.py: optional authority, return_start and return_end.
+- core/calcs.py spr_delivery_pace: each row carries release_type, authority and
+  the return months.
+- agents/04-expectations.md: what a mandated sale, an emergency drawdown and an
+  exchange usually price in, and what counts as a surprise.
+  agents/03-mechanism-crude.md: moving barrels from the SPR to commercial tanks
+  changes who holds them, not total US stocks; when exchange returns begin.
+  Both from an Ask Ray answer, 2026-12-10.

@@ -69,7 +69,8 @@ class Fake:
             f"{BASE}/exchange/current": json.dumps([posting()] if exchange is None else exchange),
             f"{BASE}/sale/current": json.dumps(EMPTY_SALES if sale is None else sale),
         }
-        self.pdfs = {"Award Information.pdf": AWARD_TEXT, "Request for Proposal.pdf": RFP_TEXT}
+        # A real exchange RFP has return-period tables, so the default one does too.
+        self.pdfs = {"Award Information.pdf": AWARD_TEXT, "Request for Proposal.pdf": rfp_with_returns()}
         if pdfs is not None:
             self.pdfs = pdfs
         self.seen = []
@@ -239,3 +240,110 @@ def test_hidden_characters_do_not_slip_instructions_past_the_check():
     result, _ = fetch(Fake(pdfs={"Award Information.pdf": AWARD_TEXT + hidden, "Request for Proposal.pdf": RFP_TEXT}))
     assert "DOE.SPR.EXCHANGE.AWARDED" not in [r["series_id"] for r in result.records]
     assert any("instruction" in w for w in result.warnings)
+
+
+# --- Release terms: type, authority, return months ----------------------------
+
+# The shape of section B.1 of the FY27 No. 1 RFP as read on 2026-12-10: one table
+# per site, each with four return periods (RP1 to RP4) after the delivery months.
+RETURN_TABLES = """B.1 INTRODUCTION
+a. The Department of Energy is soliciting to perform an Exchange of up
+to 17,000,000 barrels total from the SPR Bryan Mound and Big Hill sites
+RP1 RP2 RP3 RP4
+Minimum
+Premium
+Jan  - Mar
+2029
+Aug  - Sep
+2029  Oct 2029  Dec 2029
+Bryan Mound Sour 1,000,000 Nov-26 Bryan  Mound 3,000,000 14.0% -- 2.5% 3.5% 4.5%
+Bryan Mound Sour 6,000,000 Dec-26 Bryan  Mound 3,000,000 12.5% -- 2.5% 3.5% 5.0%
+RP1 RP2 RP3 RP4
+Minimum
+Premium
+Oct  - Dec
+2028
+Jul - Aug
+2029
+Big Hill Sour 3,000,000 Dec-26 Big Hill 3,000,000 13.5% 0.50% 4.0% 5.0% 6.0%
+For all Exchange Oil deliveries for the month of December 2026, see B.6.
+B.2 DESCRIPTION
+Returns are due by March 2031.
+"""
+
+# The 40-million-barrel RFP writes a year on both ends of each period.
+RETURN_TABLES_FULL_YEARS = """B.1 INTRODUCTION
+RP1 RP2 RP3 RP4
+Minimum
+Premium
+Apr 2027 -
+June 2027
+Jan 2029 -
+Mar 2029
+Bryan Mound Sour 10,000,000 Nov-26 Bryan  Mound 3,000,000 7.5% 0.0% 7.0% 9.0% 10.0%
+B.2 DESCRIPTION
+"""
+
+
+def test_return_months_span_every_return_table_in_b1():
+    from steward.spr_postings import return_months
+
+    # Oct 2028 is the earliest start (Big Hill RP1); Dec 2029 the latest month.
+    assert return_months(RETURN_TABLES) == ("2028-10", "2029-12")
+
+
+def test_return_months_with_a_year_on_both_ends():
+    from steward.spr_postings import return_months
+
+    assert return_months(RETURN_TABLES_FULL_YEARS) == ("2027-04", "2029-03")
+
+
+def test_no_return_table_gives_none():
+    from steward.spr_postings import return_months
+
+    assert return_months(RFP_TEXT) is None
+    assert return_months("no sections at all") is None
+
+
+def rfp_with_returns():
+    return RFP_TEXT.replace("B.1 INTRODUCTION\nStream", RETURN_TABLES.split("B.2 DESCRIPTION")[0] + "Stream", 1)
+
+
+def test_an_exchange_event_carries_its_terms():
+    result, _ = fetch()
+    [event] = result.events
+    assert valid("event.schema.json", event)
+    assert event["spr_terms"] == {
+        "release_type": "exchange",
+        # DOE's documents do not say why; only a typed-in notice can.
+        "authority": "unknown",
+        "earliest_return_month": "2028-10",
+        "latest_return_month": "2029-12",
+    }
+
+
+def test_an_exchange_without_a_return_table_has_no_return_months():
+    fake = Fake()
+    fake.pdfs["Request for Proposal.pdf"] = RFP_TEXT
+    result, _ = fetch(fake)
+    [event] = result.events
+    assert event["spr_terms"]["release_type"] == "exchange"
+    assert event["spr_terms"]["earliest_return_month"] is None
+    assert event["spr_terms"]["latest_return_month"] is None
+    assert "return periods could not be read" in " ".join(result.warnings)
+
+
+def test_a_sale_has_no_return_months_and_no_warning_about_them():
+    sale = posting("2-FY27 SPR Sale No. 1", kind="SALE", files=[
+        ("1-RFP", "FY27 SPR Sale No. 1 Award Information.pdf"),
+        ("1-RFP", "FY27 SPR Sale No. 1 Request for Proposal.pdf"),
+    ])
+    result, _ = fetch(Fake(exchange=[], sale=[sale]))
+    [event] = result.events
+    assert event["spr_terms"] == {
+        "release_type": "sale",
+        "authority": "unknown",
+        "earliest_return_month": None,
+        "latest_return_month": None,
+    }
+    assert not any("return periods" in w for w in result.warnings)

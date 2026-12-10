@@ -724,3 +724,18 @@ def test_a_run_without_a_cause_and_effect_question_prints_none(tmp_path, capsys)
     )
     assert "Ask Ray Answer" not in capsys.readouterr().out
     assert not (tmp_path / "ask_ray.yaml").exists()
+
+
+def test_new_release_terms_on_a_saved_posting_add_a_snapshot(tmp_path, capsys):
+    # Postings saved before release terms existed get them on the next run.
+    assert run_with_postings(tmp_path, fetched("2026-12-10T16:00:00Z")) == 0
+    later = fetched("2026-12-17T16:00:00Z")
+    later.events[0]["spr_terms"] = {"release_type": "exchange", "authority": "unknown",
+                                    "earliest_return_month": "2027-04", "latest_return_month": "2029-12"}
+    assert run_with_postings(tmp_path, later) == 0
+    assert run_with_postings(tmp_path, later) == 0
+    with Store(tmp_path / "research.db") as store:
+        snapshots = store.event_snapshots("evt_2027_000001")
+    assert len(snapshots) == 2
+    assert snapshots[-1]["spr_terms"]["earliest_return_month"] == "2027-04"
+    assert [h["at"] for h in snapshots[-1]["history"]] == ["2026-12-10T16:00:00Z", "2026-12-17T16:00:00Z"]
