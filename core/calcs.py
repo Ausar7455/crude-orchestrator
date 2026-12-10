@@ -5,6 +5,7 @@ but only this code computes them. Change only with a passing test.
 """
 from __future__ import annotations
 
+import statistics
 from datetime import date, datetime, timedelta
 from typing import Iterable, Sequence
 
@@ -244,6 +245,110 @@ def weekly_regional_crude(records: Iterable[dict]) -> list[dict]:
         row["records"] = ids
         rows.append(row)
     return rows
+
+
+# Seasonal comparison for the regional figures (Ask Ray ray_b193674462): a
+# calendar window of +/- 17 days around the target date in each prior year
+# (five Fridays a year), over five years and a longer ten.
+SEASONAL_WINDOW_DAYS = 17
+SEASONAL_YEARS = (5, 10)
+SEASONAL_TRIM = 0.1  # share dropped from each end for the trimmed mean
+SEASONAL_METRICS = (
+    "cushing_change_kbbl", "cushing_change_4w_kbbl",
+    "padd3_change_kbbl", "padd3_change_4w_kbbl",
+    "padd3_imports_kbd", "padd3_refinery_input_kbd",
+)
+
+
+def regional_seasonal(records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS) -> dict | None:
+    """How the latest regional week compares with the same time of year before.
+
+    Uses the rows of weekly_regional_crude. For the latest week, each metric in
+    SEASONAL_METRICS (Cushing and Gulf Coast stock changes, weekly and four-week;
+    Gulf Coast imports and refinery input, levels) is set against every week of
+    prior years whose Friday is within SEASONAL_WINDOW_DAYS of the target date
+    moved back 1..N years, for each N in `years`. Each baseline gives:
+      n, years (prior years with at least one week), first_year, last_year,
+      mean, median, trimmed_mean (10% cut from each end), stdev (sample),
+      deviation_from_mean, deviation_from_median (actual minus each),
+      deviation_in_stdevs ((actual - mean) / stdev; None if stdev is 0 or missing).
+    Statistics are None when n is too small for them. This shows whether a figure
+    is seasonally unusual; it has no adjustment for maintenance, exports,
+    hurricanes or outages and uses no futures prices.
+    Only the latest week's record ids are listed; the history is in the store.
+    Returns None when there is no complete regional week.
+    """
+    if any(n < 1 for n in years):
+        raise ValueError("years must be at least 1")
+    rows = weekly_regional_crude(records)
+    if not rows:
+        return None
+    latest = rows[-1]
+    target = date.fromisoformat(latest["week_ending"])
+    by_day = {date.fromisoformat(row["week_ending"]): row for row in rows}
+
+    metrics = {}
+    for metric in SEASONAL_METRICS:
+        actual = latest[metric]
+        baselines = {}
+        for span in years:
+            seen: list[tuple[int, float]] = []
+            for back in range(1, span + 1):
+                centre = _years_back(target, back)
+                for day, row in by_day.items():
+                    if abs((day - centre).days) <= SEASONAL_WINDOW_DAYS and row[metric] is not None:
+                        seen.append((centre.year, row[metric]))
+            baselines[f"{span}y"] = _seasonal_stats(actual, seen)
+        metrics[metric] = {"actual": actual, "baselines": baselines}
+
+    return {
+        "week_ending": latest["week_ending"],
+        "window_days": SEASONAL_WINDOW_DAYS,
+        "metrics": metrics,
+        "records": list(latest["records"]),
+    }
+
+
+def _years_back(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year - years)
+    except ValueError:  # 29 February
+        return day.replace(year=day.year - years, day=28)
+
+
+def _seasonal_stats(actual, seen: list[tuple[int, float]]) -> dict:
+    values = sorted(value for _, value in seen)
+    year_list = sorted({year for year, _ in seen})
+    n = len(values)
+    mean = statistics.mean(values) if n else None
+    median = statistics.median(values) if n else None
+    cut = int(n * SEASONAL_TRIM)
+    trimmed = statistics.mean(values[cut:n - cut]) if n else None
+    stdev = statistics.stdev(values) if n >= 2 else None
+    in_stdevs = None
+    if actual is not None and mean is not None and stdev:
+        in_stdevs = round((actual - mean) / stdev, 1)
+    return {
+        "n": n,
+        "years": len(year_list),
+        "first_year": year_list[0] if year_list else None,
+        "last_year": year_list[-1] if year_list else None,
+        "mean": _rounded(mean),
+        "median": _rounded(median),
+        "trimmed_mean": _rounded(trimmed),
+        "stdev": _rounded(stdev),
+        "deviation_from_mean": _rounded(_difference(actual, mean)),
+        "deviation_from_median": _rounded(_difference(actual, median)),
+        "deviation_in_stdevs": in_stdevs,
+    }
+
+
+def _rounded(value):
+    """Round to 0.1 and turn a whole float into an int, so 900.0 reads 900."""
+    if value is None:
+        return None
+    value = round(float(value), 1)
+    return int(value) if value.is_integer() else value
 
 
 # EIA daily spot price series for the Brent-WTI spread.

@@ -27,6 +27,7 @@ from core.calcs import (
     brier_score,
     daily_brent_wti_spread,
     daily_cl_curve,
+    regional_seasonal,
     events_as_of,
     spr_allocation_scenarios,
     spr_combined_pace,
@@ -562,6 +563,14 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "code_ref": "core.calcs.weekly_regional_crude",
             "result": {key: value for key, value in week.items() if key != "records"},
             "records": week["records"],
+        })
+    seasonal = regional_seasonal(records)
+    if seasonal is not None:
+        out.append({
+            "name": f"regional_seasonal_week_ending_{seasonal['week_ending']}",
+            "code_ref": "core.calcs.regional_seasonal",
+            "result": {key: value for key, value in seasonal.items() if key != "records"},
+            "records": seasonal["records"],
         })
     for day in daily_brent_wti_spread(records):
         out.append({
