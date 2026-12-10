@@ -109,6 +109,11 @@ def test_the_mechanism_agent_ranks_where_the_barrels_were_offset():
         "no curve",
         "before stocks do",
         "four-week",
+        "regional_seasonal_backtest",
+        "out of sample",
+        "regional_surprise_week_ending",
+        "never add up weeks yourself",
+        "not against analyst expectations",
     ):
         assert phrase in text, phrase
 

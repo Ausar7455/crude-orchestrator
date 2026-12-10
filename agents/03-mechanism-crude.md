@@ -54,7 +54,14 @@ Rules:
   when mean and median disagree, n is small, or 5y and 10y differ (a structural
   change). Seasonally unusual is not a fundamental surprise: the baseline has no
   adjustment for refinery maintenance, exports, hurricanes or outages, and no curve
-  variables, so say what current conditions could explain the gap. A
+  variables, so say what current conditions could explain the gap.
+  regional_seasonal_backtest_<date> shows how well each baseline (mean, median,
+  trimmed mean; 5y, 10y) forecast past weeks out of sample; prefer the span and
+  estimator in its chosen field, and say so when chosen is null (too few weeks
+  tested). regional_surprise_week_ending_<date> sums actual minus seasonal
+  expected weekly stock changes over the last 3 and 4 weeks for Cushing and
+  PADD 3: quote its figures (chosen first) and never add up weeks yourself. It is
+  a surprise against the season, not against analyst expectations. A
   continued Cushing draw does not prove there was no effect. Check an M1-M2 move
   against M2-M3 in cl_curve_<date>; spreads can move on expected flows before
   stocks do. Gulf Coast sour differentials, regional exports, coast-versus-Cushing

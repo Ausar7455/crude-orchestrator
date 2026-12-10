@@ -871,3 +871,23 @@ def test_agents_receive_the_regional_seasonal_comparison(tmp_path):
         assert calc["code_ref"] == "core.calcs.regional_seasonal"
         assert calc["result"]["metrics"]["padd3_imports_kbd"]["baselines"]["5y"]["n"] == 5
         assert len(calc["records"]) < 20  # the latest week, not the history
+
+
+def test_agents_receive_the_seasonal_backtest_and_surprise(tmp_path):
+    fridays = _fridays("2026-12-04", 60)
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(fridays[:-2], "latest_at_retrieval") + _regional_weeks(fridays[-2:], "first_release"):
+            store.append_evidence(record)
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        calcs = {c["name"]: c for c in user_data(call)["calculations"]}
+        backtest = calcs["regional_seasonal_backtest_2026-12-04"]
+        assert backtest["code_ref"] == "core.calcs.regional_seasonal_backtest"
+        assert "by_span" in backtest["result"]["metrics"]["padd3_imports_kbd"]
+        assert len(backtest["records"]) < 20  # the latest week, not the history
+        surprise = calcs["regional_surprise_week_ending_2026-12-04"]
+        assert surprise["code_ref"] == "core.calcs.regional_seasonal_surprise"
+        assert set(surprise["result"]["metrics"]) == {"cushing_change_kbbl", "padd3_change_kbbl"}
+        assert len(surprise["records"]) < 40  # the four weeks summed
