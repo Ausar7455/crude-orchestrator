@@ -3,7 +3,8 @@
 `python -m run` reads keys from .env, fetches the last four weeks of the EIA
 weekly crude balance (stocks, production, imports, exports, refinery runs), the
 last ten trading days of WTI and Brent spot prices, and the latest CFTC crude
-positions, plus any DOE SPR notices the owner typed into
+positions, the active DOE SPR sale and exchange postings from
+www.spr.doe.gov, plus any SPR notices the owner typed into
 config/spr_notices.yaml, saves them, and asks the weekly runner for a
 decision.
 `--dry-run` still fetches and saves, and it does not call a model.
@@ -24,9 +25,11 @@ from store import Store, StoreError
 from steward.cftc import CftcError, fetch_crude_oil_cot
 from steward.eia import EiaError, fetch_eia_evidence
 from steward.spr_notices import load_spr_notices
+from steward.spr_postings import fetch_spr_postings
 
 fetch_eia = fetch_eia_evidence
 fetch_cftc = fetch_crude_oil_cot
+default_fetch_spr = fetch_spr_postings
 
 ROOT = Path(__file__).resolve().parents[1]
 QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
@@ -86,6 +89,7 @@ def main(
     client_factory=default_client,
     now: datetime | None = None,
     spr_notices_path: Path | str | None = None,
+    fetch_spr=None,
 ) -> int:
     """Fetch, save, and (unless --dry-run) judge one swing week. Returns a process code."""
     parser = argparse.ArgumentParser(
@@ -130,9 +134,14 @@ def main(
         retrieved_at=clock,
     )
     problems += [f"SPR notices rejected {row['notice']}: {row['reason']}" for row in notices.rejected]
+    # DOE problems are warnings: a missing SPR posting must not block the EIA run.
+    spr = (fetch_spr or default_fetch_spr)(retrieved_at=clock)
+    for line in spr.warnings:
+        print(f"SPR postings: {line}", file=sys.stderr)
     with Store(args.store) as store:
-        saved, already = _save_new(store, [*eia.records, *cftc.records])
+        saved, already = _save_new(store, [*eia.records, *cftc.records, *spr.records])
         problems += _save_notices(store, notices)
+        _save_postings(store, spr.events)
         if problems:
             for line in problems:
                 print(line, file=sys.stderr)
@@ -247,6 +256,29 @@ def _save_notices(store, notices) -> list[str]:
                 "only new history entries can be added"
             )
     return problems
+
+
+def _save_postings(store, events: list[dict]) -> None:
+    """Save fetched SPR events, keeping each one's history append-only.
+
+    A fetched event carries one history entry dated this run. It is saved when
+    new; after that, a snapshot is added only when the status changes or a new
+    record backs it, by adding this run's entry to the stored history.
+    """
+    for event in events:
+        snapshots = store.event_snapshots(event["event_id"])
+        if not snapshots:
+            store.append_event(event)
+            continue
+        stored = snapshots[-1]
+        new_sources = [s for s in event["primary_sources"] if s not in stored["primary_sources"]]
+        if event["status"] == stored["status"] and not new_sources:
+            continue
+        store.append_event({
+            **event,
+            "primary_sources": stored["primary_sources"] + new_sources,
+            "history": stored["history"] + event["history"][-1:],
+        })
 
 
 def _without_retrieved(record: dict) -> dict:

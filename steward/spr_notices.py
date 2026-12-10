@@ -39,11 +39,12 @@ _EVENT = _validator("event.schema.json")
 
 @dataclass
 class NoticeResult:
-    """Evidence records and events that passed, and notices that did not."""
+    """Evidence records and events that passed, notices that did not, and warnings."""
 
     records: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
     rejected: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)  # reported, but never stop a run
 
 
 class _Bad(Exception):

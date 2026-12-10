@@ -1,0 +1,25 @@
+# Security review: spr_doe
+
+- Reviewed on: 2026-12-10
+- Reviewed by: Claude (owner approved adding www.spr.doe.gov and pypdf in chat, same day); PHYLAX-NOUS not yet connected
+- Kind: http_source
+- Host: www.spr.doe.gov (US Department of Energy, Strategic Petroleum Reserve; HTTPS only, exact host match in core/gateway.py; redirects refused)
+- Used by: steward/spr_postings.py
+- What is fetched:
+  - `https://www.spr.doe.gov/posting/sale/current` and `/posting/exchange/current`: JSON lists of active postings (ISO-8859-1). These are the same lists the public notice pages load.
+  - For each active posting, its "Award Information" PDF (about 80 KB) and its "Request for Proposal" PDF (3.5 to 5.5 MB, under the gateway's 20 MB cap).
+- Skills applied: detecting-indirect-prompt-injection, implementing-api-schema-validation-security
+- Findings:
+  - No key, account or cookie, so nothing secret is sent. The bidding system (www2.spr.doe.gov) needs a login and is not covered by this review.
+  - **Prompt injection (indirect):** the PDFs and posting names are third-party text.
+    - No free PDF text is stored or shown to a model. Code keeps only the award's "as of" date and barrels (a fixed pattern) and the Mon-YY delivery months in RFP section B.1.
+    - Extracted text is normalised (NFKC, zero-width characters removed) and scanned with the gateway's instruction-like-text check. A hit drops that PDF with a warning.
+    - The gateway's own scan of the raw bytes cannot see compressed PDF text, which is why the text is scanned again after extraction.
+    - A posting name reaches agents as an event title, so it must match `[A-Za-z0-9 .,&()/'-]{1,120}` or the posting is skipped.
+  - **Schema validation:** every record and event built from DOE data must pass contracts/evidence_record and contracts/event, or it is dropped with a warning. A malformed list (not a JSON list) is a warning.
+  - **Parsing risk (pypdf):** PDF parsing runs on untrusted files. pypdf is pure Python and is not given a password or any file path; failures are caught and become warnings. Keep pypdf up to date.
+  - **Availability:** any DOE failure is a warning and never stops the weekly run.
+  - **Point-in-time:** DOE's file dates look like re-upload dates, so published_at is the first time the system saw a record.
+- Residual risk: the injection check is a narrow heuristic, not a classifier. The main defence is structural: only dates and numbers from the PDFs are kept.
+- Decision: approved
+- Re-review by: 2027-06-10, or if the posting JSON changes shape, or before any PDF text is passed to a model
