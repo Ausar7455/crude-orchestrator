@@ -129,3 +129,11 @@
   prices it gives Brent minus WTI (USD/bbl, to the cent) and the change from
   the previous such day. Tests in tests/test_brent_wti_spread.py. The weekly
   runner adds these to `calculations` for every agent.
+- steward/eia.py: the weekly balance request now also fetches Strategic
+  Petroleum Reserve stocks (PET.WCSSTUS1.W, thousand barrels). core/calcs.py
+  weekly_crude_balance adds spr_stock_change_kbbl, total_stock_change_kbbl
+  (commercial plus SPR) and unexplained_incl_spr_kbbl when both weeks' SPR
+  levels are there, and None otherwise. An SPR release adds barrels that are
+  not production or imports, so it showed up as unexplained. EIA's crude
+  "adjustment" is not published weekly through its API (monthly only), so it
+  is not fetched.

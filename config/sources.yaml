@@ -8,8 +8,10 @@ p0_free_now:
     example_series: [PET.WCESTUS1.W (crude stocks ex-SPR)]
     # EIA's NYMEX futures series (PET.RCLC1.D-RCLC4.D) ended on 2024-04-05. No free curve here.
     fetched_now: [PET.WCESTUS1.W stocks, PET.WCRFPUS2.W production, PET.WCRIMUS2.W imports,
-                  PET.WCREXUS2.W exports, PET.WCRRIUS2.W refinery crude input]  # steward/eia.py, route petroleum/sum/sndw
+                  PET.WCREXUS2.W exports, PET.WCRRIUS2.W refinery crude input,
+                  PET.WCSSTUS1.W SPR stocks]  # steward/eia.py, route petroleum/sum/sndw
     fetched_now_daily: [PET.RWTC.D WTI Cushing spot, PET.RBRTE.D Brent spot]  # route petroleum/pri/spt; published_at = first fetch
+    # EIA's crude 'adjustment' is monthly only in the API (MCRUA_NUS_2, route petroleum/sum/snd); no weekly series.
     cadence: weekly report Wed 10:30 ET (shifted on holidays); daily prices
     cost: free
   cftc_cot:

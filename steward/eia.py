@@ -7,6 +7,8 @@ Weekly balance (fetch_weekly_crude_balance): those stocks plus the flows that
 move them, each an average for the week ending that Friday, in thousand
 barrels per day: field production (WCRFPUS2), imports (WCRIMUS2), exports
 (WCREXUS2) and refiner net input of crude, i.e. refinery runs (WCRRIUS2).
+Also the Strategic Petroleum Reserve level (WCSSTUS1, thousand barrels): an SPR
+release adds barrels the flows above do not count.
 
 All of these come out in the same Weekly Petroleum Status Report, the following
 Wednesday at 10:30 US Eastern, unless a holiday moves the release.
@@ -53,8 +55,9 @@ SERIES = {
     "WCRIMUS2": Series("WCRIMUS2", "flow", "MBBL/D", "thousand b/d"),
     "WCREXUS2": Series("WCREXUS2", "flow", "MBBL/D", "thousand b/d"),
     "WCRRIUS2": Series("WCRRIUS2", "flow", "MBBL/D", "thousand b/d"),
+    "WCSSTUS1": Series("WCSSTUS1", "stock", "MBBL", "thousand barrels"),
 }
-BALANCE_SERIES = ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2")
+BALANCE_SERIES = ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2", "WCSSTUS1")
 _STOCKS_ONLY = {SERIES_CODE: SERIES[SERIES_CODE]}
 _BALANCE = {code: SERIES[code] for code in BALANCE_SERIES}
 
@@ -165,9 +168,9 @@ def fetch_weekly_crude_balance(
     weeks: int = BALANCE_WEEKS,
     published_at_overrides: dict[str, datetime] | None = None,
 ) -> StewardResult:
-    """Download stocks, production, imports, exports and refinery runs for recent weeks.
+    """Download stocks, production, imports, exports, refinery runs and SPR stocks.
 
-    One request returns all five series. `weeks` is how many weeks to ask for,
+    One request returns all six series. `weeks` is how many weeks to ask for,
     newest first; the default of four brings the prior weeks' stock levels, so
     a week-on-week change can be computed in core/. Holiday overrides work as in
     fetch_weekly_crude_stocks and apply to every series that week.
