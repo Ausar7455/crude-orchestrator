@@ -36,3 +36,8 @@ def test_fred_api_is_allowlisted_with_a_review():
 def test_gdelt_doc_api_is_allowlisted_with_a_review():
     assert CFG["http_sources"]["gdelt_doc"] == "api.gdeltproject.org"
     assert (ROOT / "security" / "reviews" / "gdelt_doc.md").exists()
+
+
+def test_spr_doe_is_allowlisted_with_a_review():
+    assert CFG["http_sources"]["spr_doe"] == "www.spr.doe.gov"
+    assert (ROOT / "security" / "reviews" / "spr_doe.md").exists()

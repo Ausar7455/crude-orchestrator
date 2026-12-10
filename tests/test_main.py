@@ -2,11 +2,21 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 from store import Store
 from steward.result import StewardResult
 
 NOW = datetime(2026, 12, 6, 16, 0, tzinfo=timezone.utc)
 QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
+
+
+@pytest.fixture(autouse=True)
+def no_doe_network(monkeypatch):
+    """No test here reaches DOE: the default SPR fetch returns nothing."""
+    from steward.spr_notices import NoticeResult
+
+    monkeypatch.setattr("run.main.default_fetch_spr", lambda **kwargs: NoticeResult())
 
 
 def eia_record():
@@ -464,3 +474,82 @@ def test_a_bad_notice_is_printed_and_the_run_stops(tmp_path, capsys):
 
     assert run_with_notices(tmp_path, NOTICE.replace("action: sale", "action: banana")) == 1
     assert "SPR notices rejected evt_2026_101" in capsys.readouterr().err
+
+
+
+# --- DOE SPR postings fetched from www.spr.doe.gov ------------------------------
+
+def run_with_postings(tmp_path, result):
+    from run.main import main
+
+    return main(
+        ["--store", str(tmp_path / "research.db"), "--dry-run"],
+        env_path=env_file(tmp_path, EIA_API_KEY="eia-key"),
+        environ={},
+        fetch_eia=Fetch(StewardResult(records=[eia_record()])),
+        fetch_cftc=Fetch(StewardResult(records=[cftc_record()])),
+        fetch_spr=lambda **kwargs: result,
+        spr_notices_path=tmp_path / "none.yaml",
+        now=datetime(2026, 12, 10, 16, 0, tzinfo=timezone.utc),
+    )
+
+
+def fetched(at="2026-12-10T16:00:00Z", award=True):
+    from steward.spr_notices import NoticeResult
+
+    posting = {
+        "record_id": "ev_DOE_SPR_2027_000001_posting", "source": "DOE", "series_id": "DOE.SPR.EXCHANGE.POSTING",
+        "observation_type": "document", "value": "FY27 SPR Oil Release No. 1", "unit": "posting",
+        "observation_period": {"start": at[:10], "end": at[:10]}, "published_at": at, "retrieved_at": at,
+        "vintage": "first_release", "quality_flags": ["ok"],
+    }
+    records = [posting]
+    if award:
+        records.append(dict(posting, record_id="ev_DOE_SPR_2027_000001_award_20261028",
+                            series_id="DOE.SPR.EXCHANGE.AWARDED", observation_type="quantity",
+                            value=16750, unit="thousand barrels",
+                            observation_period={"start": "2026-10-28", "end": "2026-10-28"}))
+    event = {
+        "event_id": "evt_2027_000001", "title": "FY27 SPR Oil Release No. 1", "instrument": "spr_release",
+        "status": "enacted" if award else "proposed", "disruption_type": "none",
+        "primary_sources": [r["record_id"] for r in records],
+        "history": [{"at": at, "status": "enacted" if award else "proposed",
+                     "source_record": records[-1]["record_id"]}],
+    }
+    return NoticeResult(records=records, events=[event], warnings=[])
+
+
+def test_fetched_spr_postings_are_saved(tmp_path, capsys):
+    assert run_with_postings(tmp_path, fetched()) == 0
+    with Store(tmp_path / "research.db") as store:
+        assert "ev_DOE_SPR_2027_000001_award_20261028" in [r["record_id"] for r in store.evidence()]
+        [event] = store.events()
+        assert event["status"] == "enacted"
+
+
+def test_the_same_posting_next_run_adds_no_snapshot(tmp_path, capsys):
+    assert run_with_postings(tmp_path, fetched("2026-12-10T16:00:00Z")) == 0
+    assert run_with_postings(tmp_path, fetched("2026-12-17T16:00:00Z")) == 0
+    with Store(tmp_path / "research.db") as store:
+        assert len(store.event_snapshots("evt_2027_000001")) == 1
+        # The first time it was seen stays its publication time.
+        [award] = [r for r in store.evidence() if r["record_id"].endswith("_award_20261028")]
+        assert award["published_at"] == "2026-12-10T16:00:00Z"
+
+
+def test_an_award_appearing_later_extends_the_history(tmp_path, capsys):
+    assert run_with_postings(tmp_path, fetched("2026-12-10T16:00:00Z", award=False)) == 0
+    assert run_with_postings(tmp_path, fetched("2026-12-17T16:00:00Z", award=True)) == 0
+    with Store(tmp_path / "research.db") as store:
+        snapshots = store.event_snapshots("evt_2027_000001")
+        assert [s["status"] for s in snapshots] == ["proposed", "enacted"]
+        latest = snapshots[-1]
+        assert [h["at"] for h in latest["history"]] == ["2026-12-10T16:00:00Z", "2026-12-17T16:00:00Z"]
+        assert "ev_DOE_SPR_2027_000001_award_20261028" in latest["primary_sources"]
+
+
+def test_spr_warnings_are_printed_and_the_run_goes_on(tmp_path, capsys):
+    result = fetched()
+    result.warnings.append("FY27 SPR Oil Release No. 1: delivery window could not be read")
+    assert run_with_postings(tmp_path, result) == 0
+    assert "SPR postings: FY27 SPR Oil Release No. 1: delivery window could not be read" in capsys.readouterr().err
