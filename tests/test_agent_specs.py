@@ -114,3 +114,26 @@ def test_the_challenger_names_look_alikes_for_a_cushing_link():
     text = flat("challenger")
     for phrase in ("restarts after maintenance", "port closures", "pipeline outages", "contract expiry"):
         assert phrase in text, phrase
+
+
+def test_the_mechanism_agent_follows_a_miss_past_contract_expiry():
+    # Ask Ray, 2026-12-10 (ray_4570345c50): an expired month's miss does not roll
+    # into the next front month; catch-up into today's M1 can weaken M1-M2;
+    # catch-up may only refill stocks the miss drew down.
+    text = flat("mechanism-crude")
+    for phrase in (
+        "does not roll into",
+        "gulf coast sour differentials",
+        "without a clear wti futures effect",
+        "period losing availability",
+        "can weaken m1-m2",
+        "inherited",
+        "past scarcity",
+    ):
+        assert phrase in text, phrase
+
+
+def test_the_challenger_checks_the_direction_after_expiry():
+    text = flat("challenger")
+    for phrase in ("catch-up into the front month", "refills stocks"):
+        assert phrase in text, phrase
