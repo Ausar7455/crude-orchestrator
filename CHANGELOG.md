@@ -162,3 +162,18 @@
   status changes or a new record backs it.
 - Allowlist: spr_doe (www.spr.doe.gov), owner-approved 2026-12-10, review in
   security/reviews/spr_doe.md. New dependency: pypdf.
+- Weekly API crude change and consensus, typed in by the owner. Neither has a
+  free feed, so `python -m run.enter_estimates` opens the two free calendar
+  pages, suggests the week, asks for two numbers in million barrels and adds
+  them to store/weekly_estimates.yaml (kept out of git) with the time typed,
+  which is used as published_at. steward/weekly_estimates.py checks each entry
+  (Friday week ending, known figure, a number no larger than 50 million
+  barrels, entered_at with a timezone and not in the future, https link) and
+  makes one evidence record in thousand barrels. `python -m run` saves new ones
+  and stops with a message if a saved one was edited.
+- core/calcs.py weekly_stock_surprise: API minus consensus, EIA minus consensus
+  and EIA minus API, per week, in thousand barrels; given to the agents as
+  stock_surprise_week_ending_<date> (tests/test_stock_surprise.py).
+- scripts/install_reminder.ps1 sets a Windows scheduled task (Tuesday 5 pm,
+  Wednesday 9 am) that starts scripts/weekly_estimates.cmd. No network access
+  from Python, so no allowlist change.

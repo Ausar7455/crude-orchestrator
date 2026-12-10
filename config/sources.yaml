@@ -21,6 +21,14 @@ p0_free_now:
     fetched_by: steward/spr_postings.py  # allowlist id spr_doe, review security/reviews/spr_doe.md
     fallback: config/spr_notices.yaml, typed in by hand, for notices not posted there (steward/spr_notices.py)
     cost: free
+  weekly_estimates:
+    what: API weekly crude stock change (Tue ~4:30 pm ET) and the consensus for EIA's crude stock change
+    access: no free feed (API sells its bulletin through paid vendors; Trading Economics' paid API has both).
+            The owner types both from free calendar pages with `python -m run.enter_estimates`, prompted
+            by a Windows reminder (scripts/install_reminder.ps1) Tue 5 pm and Wed 9 am
+    stored_in: store/weekly_estimates.yaml (not in git), checked by steward/weekly_estimates.py
+    published_at: the time the owner typed the number
+    cost: free (a few minutes a week)
   cftc_cot:
     what: Commitments of Traders, disaggregated (producer/merchant, swap dealers, managed money)
     access: CFTC Public Reporting Environment (Socrata API), https://publicreporting.cftc.gov , no key needed (app token optional)

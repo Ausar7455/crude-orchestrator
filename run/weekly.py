@@ -23,7 +23,13 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-from core.calcs import brier_score, daily_brent_wti_spread, events_as_of, weekly_crude_balance
+from core.calcs import (
+    brier_score,
+    daily_brent_wti_spread,
+    events_as_of,
+    weekly_crude_balance,
+    weekly_stock_surprise,
+)
 from core.gates import citation_problems, decision_without_gap, has_expectations_gap
 from store import StoreError
 
@@ -531,6 +537,13 @@ def _calculations(records: list[dict]) -> list[dict]:
             "code_ref": "core.calcs.daily_brent_wti_spread",
             "result": {key: value for key, value in day.items() if key != "records"},
             "records": day["records"],
+        })
+    for week in weekly_stock_surprise(records):
+        out.append({
+            "name": f"stock_surprise_week_ending_{week['week_ending']}",
+            "code_ref": "core.calcs.weekly_stock_surprise",
+            "result": {key: value for key, value in week.items() if key != "records"},
+            "records": week["records"],
         })
     return out
 

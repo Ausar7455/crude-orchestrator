@@ -19,6 +19,12 @@ def no_doe_network(monkeypatch):
     monkeypatch.setattr("run.main.default_fetch_spr", lambda **kwargs: NoticeResult())
 
 
+@pytest.fixture(autouse=True)
+def no_owner_estimates(monkeypatch, tmp_path):
+    """No test here reads the owner's own store/weekly_estimates.yaml."""
+    monkeypatch.setattr("run.main.ESTIMATES_PATH", tmp_path / "absent_estimates.yaml")
+
+
 def eia_record():
     return {
         "record_id": "ev_PET_WCESTUS1_W_20261127_first_release",
@@ -553,3 +559,53 @@ def test_spr_warnings_are_printed_and_the_run_goes_on(tmp_path, capsys):
     result.warnings.append("FY27 SPR Oil Release No. 1: delivery window could not be read")
     assert run_with_postings(tmp_path, result) == 0
     assert "SPR postings: FY27 SPR Oil Release No. 1: delivery window could not be read" in capsys.readouterr().err
+
+
+# --- API and consensus figures typed in by the owner ---------------------------
+
+def run_with_estimates(tmp_path, text):
+    from run.main import main
+
+    path = tmp_path / "weekly_estimates.yaml"
+    path.write_text(text, encoding="utf-8")
+    return main(
+        ["--store", str(tmp_path / "research.db"), "--dry-run"],
+        env_path=env_file(tmp_path, EIA_API_KEY="eia-key"),
+        environ={},
+        fetch_eia=Fetch(StewardResult(records=[eia_record()])),
+        fetch_cftc=Fetch(StewardResult(records=[cftc_record()])),
+        spr_notices_path=tmp_path / "no_notices.yaml",
+        estimates_path=path,
+        now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc),
+    )
+
+
+def test_typed_estimates_are_saved_as_evidence(tmp_path, capsys):
+    from tests.test_weekly_estimates import TWO
+
+    assert run_with_estimates(tmp_path, TWO) == 0
+    assert run_with_estimates(tmp_path, TWO) == 0
+    with Store(tmp_path / "research.db") as store:
+        ids = [r["record_id"] for r in store.evidence()]
+    assert ids.count("ev_API_WSR_CRUDE_20261211") == 1
+    assert "ev_CONSENSUS_EIA_CRUDE_20261211" in ids
+
+
+def test_editing_a_saved_estimate_is_reported_not_applied(tmp_path, capsys):
+    from tests.test_weekly_estimates import TWO
+
+    assert run_with_estimates(tmp_path, TWO) == 0
+    capsys.readouterr()
+    assert run_with_estimates(tmp_path, TWO.replace("change_mbbl: -2.1", "change_mbbl: -2.4")) == 1
+    err = capsys.readouterr().err
+    assert "2026-12-11 api" in err and "changed" in err
+    with Store(tmp_path / "research.db") as store:
+        [record] = [r for r in store.evidence() if r["record_id"] == "ev_API_WSR_CRUDE_20261211"]
+    assert record["value"] == -2100
+
+
+def test_a_bad_estimate_is_printed_and_the_run_stops(tmp_path, capsys):
+    from tests.test_weekly_estimates import TWO
+
+    assert run_with_estimates(tmp_path, TWO.replace("figure: api", "figure: rumor")) == 1
+    assert "Weekly estimates rejected 2026-12-11 rumor" in capsys.readouterr().err

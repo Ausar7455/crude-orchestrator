@@ -677,3 +677,22 @@ def test_agents_see_the_event_ledger_as_it_stood_at_the_cutoff(tmp_path):
                    run_id="run_x", now=NOW, question=QUESTION)
     events = [e for e in user_data(client.calls[0])["events"] if e["event_id"] == "evt_2026_101"]
     assert [e["status"] for e in events] == ["enacted"]
+
+
+def test_agents_receive_the_stock_surprise_computed_in_core(tmp_path):
+    from tests.test_stock_surprise import estimate
+
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in (estimate("api", "2026-11-13", -2100, "2026-11-17T22:05:00Z"),
+                       estimate("consensus", "2026-11-13", -1500, "2026-11-17T22:05:00Z")):
+            store.append_evidence(dict(record, source="API", retrieved_at="2026-11-17T22:05:00Z",
+                                       observation_type="estimate", vintage="first_release",
+                                       quality_flags=["ok"]))
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        [calc] = [c for c in user_data(call)["calculations"] if c["code_ref"] == "core.calcs.weekly_stock_surprise"]
+        assert calc["name"] == "stock_surprise_week_ending_2026-11-13"
+        assert calc["result"]["api_minus_consensus_kbbl"] == -600
+        assert len(calc["records"]) == 2
