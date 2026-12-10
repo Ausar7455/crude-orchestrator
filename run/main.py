@@ -39,7 +39,10 @@ default_fetch_futures = fetch_cl_settlements
 ROOT = Path(__file__).resolve().parents[1]
 # Typed in each week by `python -m run.enter_estimates`; kept out of git like the store.
 ESTIMATES_PATH = ROOT / "store" / "weekly_estimates.yaml"
-QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
+QUESTION = (
+    "Will US commercial crude stocks (EIA weekly series PET.WCESTUS1.W, which excludes the SPR) "
+    "draw over the next 2 to 10 days?"
+)
 
 
 def load_env_file(path: Path | str, environ: dict[str, str]) -> None:

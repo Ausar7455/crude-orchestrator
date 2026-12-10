@@ -26,7 +26,7 @@ from referencing import Registry, Resource
 from core.calcs import (
     brier_score,
     daily_brent_wti_spread,
-    daily_cl_m1_m2_spread,
+    daily_cl_curve,
     events_as_of,
     weekly_crude_balance,
     weekly_stock_surprise,
@@ -539,10 +539,10 @@ def _calculations(records: list[dict]) -> list[dict]:
             "result": {key: value for key, value in day.items() if key != "records"},
             "records": day["records"],
         })
-    for day in daily_cl_m1_m2_spread(records):
+    for day in daily_cl_curve(records):
         out.append({
-            "name": f"cl_m1_m2_spread_{day['date']}",
-            "code_ref": "core.calcs.daily_cl_m1_m2_spread",
+            "name": f"cl_curve_{day['date']}",
+            "code_ref": "core.calcs.daily_cl_curve",
             "result": {key: value for key, value in day.items() if key != "records"},
             "records": day["records"],
         })

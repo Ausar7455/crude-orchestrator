@@ -11,8 +11,8 @@
   - **No publishing an index, benchmark or settlement price** from the data (terms section 5(d)).
   - **Delete the data within 30 days if the licence ends** (terms section 8).
 - What is fetched: `GET /futures/v1/aggs/{ticker}?resolution=1session&window_start.gte=<today-10d>&limit=50&apiKey=...`
-  - Four contracts per run: this calendar month and the next three, for example CLZ6, CLF7, CLG7 and CLH7.
-  - The free plan allows 5 calls a minute, so a run makes 4.
+  - Six or seven contracts per run: every contract that may have been among the front six months during the ten-day window, for example CLF7 to CLM7 on 10 December 2026.
+  - The free plan allows 5 calls a minute. The fetcher paces itself: before a sixth call within a minute it waits until the minute is over, so a run never exceeds the limit (amended 2026-12-10, when the curve grew from 4 to 6 months).
   - Only `settlement_price`, `session_end_date` and `ticker` are kept from each bar.
 - Skills applied: implementing-api-key-security-controls, detecting-indirect-prompt-injection, implementing-api-schema-validation-security
 - Findings:

@@ -22,7 +22,7 @@ p0_free_now:
     fallback: config/spr_notices.yaml, typed in by hand, for notices not posted there (steward/spr_notices.py)
     cost: free
   massive_futures:
-    what: NYMEX WTI (CL) official daily settlement per contract month; M1-M2 spread computed in core/
+    what: NYMEX WTI (CL) official daily settlement per contract month; M1-M6 curve with M1-M2 and M1-M6 spreads computed in core/
     access: Massive (formerly Polygon) Futures Basic, free, personal non-commercial use only;
             https://api.massive.com/futures/v1/aggs/{ticker}?resolution=1session , key in MASSIVE_API_KEY
     fetched_by: steward/futures.py  # allowlist id massive_futures, review security/reviews/massive_futures.md

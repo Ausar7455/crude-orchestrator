@@ -236,19 +236,26 @@ def _difference(a, b):
 CL_SERIES_PREFIX = "NYMEX.CL."
 
 
-def daily_cl_m1_m2_spread(records: Iterable[dict]) -> list[dict]:
-    """WTI front month minus second month (CL M1 - M2), one entry per day, oldest first.
+CURVE_MONTHS = 6
 
-    M1 is the earliest contract month that settled that day and M2 the next:
-    an expired contract has no more settlements, so the roll needs no calendar.
-    Positive means backwardation (prompt barrels dearer than later ones).
 
-    Each entry: date, m1_contract, m1_usd_bbl, m2_contract, m2_usd_bbl,
-    m1_minus_m2_usd_bbl (rounded to the cent), rolled (True when M1 is a different
-    contract from the previous day's), change_from_prior_usd_bbl (None for the
-    first day and across a roll, where the two spreads are different contracts),
-    and the two record ids. A day with fewer than two contracts is skipped. When a
-    settlement was published more than once, the latest published_at wins.
+def daily_cl_curve(records: Iterable[dict]) -> list[dict]:
+    """WTI futures curve (CL M1 to M6) per day, oldest first, with two spreads.
+
+    M1 is the earliest contract month that settled that day; M2 to M6 are the
+    months after it. An expired contract has no more settlements, so the roll
+    needs no calendar. The curve stops at the first missing month, so a contract
+    that failed to load never lets a later one take its place. A day without both
+    M1 and M2 is skipped.
+
+    Each entry: date; curve, a list of {position, contract, usd_bbl};
+    m1_minus_m2_usd_bbl and m1_minus_m6_usd_bbl (None without M6), rounded to the
+    cent, positive meaning backwardation (prompt barrels dearer than later ones);
+    rolled (True when M1 is a different contract from the previous day's);
+    change_from_prior_m1_m2_usd_bbl and change_from_prior_m1_m6_usd_bbl (None on
+    the first day, across a roll, or when either day lacks the spread); and the
+    record ids. When a settlement was published more than once, the latest
+    published_at wins.
     """
     latest: dict[tuple[str, str], dict] = {}
     for record in records:
@@ -266,26 +273,42 @@ def daily_cl_m1_m2_spread(records: Iterable[dict]) -> list[dict]:
     days = []
     previous = None
     for day in sorted({day for day, _ in latest}):
-        months = sorted(month for d, month in latest if d == day)
-        if len(months) < 2:
+        month = min(m for d, m in latest if d == day)
+        chain = []
+        while (day, month) in latest and len(chain) < CURVE_MONTHS:
+            chain.append(latest[(day, month)])
+            month = _next_month(month)
+        if len(chain) < 2:
             continue
-        m1, m2 = latest[(day, months[0])], latest[(day, months[1])]
-        value = round(calendar_spread(m1["value"], m2["value"]), 2)
-        rolled = previous is not None and previous[0] != months[0]
-        change = None if previous is None or rolled else round(value - previous[1], 2)
+        m1_m2 = round(calendar_spread(chain[0]["value"], chain[1]["value"]), 2)
+        m1_m6 = round(calendar_spread(chain[0]["value"], chain[-1]["value"]), 2) if len(chain) == CURVE_MONTHS else None
+        front = chain[0]["contract"]["contract_month"]
+        rolled = previous is not None and previous["front"] != front
+        comparable = previous is not None and not rolled
         days.append({
             "date": day,
-            "m1_contract": months[0],
-            "m1_usd_bbl": m1["value"],
-            "m2_contract": months[1],
-            "m2_usd_bbl": m2["value"],
-            "m1_minus_m2_usd_bbl": value,
+            "curve": [
+                {"position": f"M{i}", "contract": r["contract"]["contract_month"], "usd_bbl": r["value"]}
+                for i, r in enumerate(chain, start=1)
+            ],
+            "m1_minus_m2_usd_bbl": m1_m2,
+            "m1_minus_m6_usd_bbl": m1_m6,
             "rolled": rolled,
-            "change_from_prior_usd_bbl": change,
-            "records": [m1["record_id"], m2["record_id"]],
+            "change_from_prior_m1_m2_usd_bbl": round(m1_m2 - previous["m1_m2"], 2) if comparable else None,
+            "change_from_prior_m1_m6_usd_bbl": (
+                round(m1_m6 - previous["m1_m6"], 2)
+                if comparable and m1_m6 is not None and previous["m1_m6"] is not None else None
+            ),
+            "records": [r["record_id"] for r in chain],
         })
-        previous = (months[0], value)
+        previous = {"front": front, "m1_m2": m1_m2, "m1_m6": m1_m6}
     return days
+
+
+def _next_month(month: str) -> str:
+    """The month after: 2026-12 gives 2027-01."""
+    year, number = int(month[:4]), int(month[5:7])
+    return f"{year + number // 12:04d}-{number % 12 + 1:02d}"
 
 
 def brier_score(probabilities: Sequence[float], outcomes: Sequence[int]) -> float:

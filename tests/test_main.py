@@ -8,7 +8,10 @@ from store import Store
 from steward.result import StewardResult
 
 NOW = datetime(2026, 12, 6, 16, 0, tzinfo=timezone.utc)
-QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
+QUESTION = (
+    "Will US commercial crude stocks (EIA weekly series PET.WCESTUS1.W, which excludes the SPR) "
+    "draw over the next 2 to 10 days?"
+)
 
 
 @pytest.fixture(autouse=True)

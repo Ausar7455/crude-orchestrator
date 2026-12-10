@@ -2,10 +2,12 @@
 
 Massive (formerly Polygon) has a free "Futures Basic" plan for personal,
 non-commercial use. Its daily session bars carry the exchange's official
-settlement_price. Each run asks for four contracts: this calendar month's and
-the next three (for example CLZ6, CLF7, CLG7, CLH7 in December 2026), looking
-back ten days. That always covers the front two months, including just after
-a contract expires, in 4 calls (the free plan allows 5 a minute).
+settlement_price. Each run looks back ten days and asks for every contract
+that may have been among the front six months on one of those days: 6 or 7
+contracts, one call each (for example CLF7 to CLM7 on 10 December 2026). A CL
+contract stops trading about three business days before the 25th of the month
+before delivery: between the 18th and the 22nd once holidays are allowed for.
+The free plan allows 5 calls a minute, so the calls are paced.
 
 Which contract is "M1" is decided later, in core/calcs.py: an expired contract
 has no more settlements, so M1 on a day is the earliest one that settled.
@@ -20,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -32,7 +35,10 @@ SOURCE_ID = "massive_futures"
 BASE = "https://api.massive.com/futures/v1/aggs"
 MONTH_CODES = "FGHJKMNQUVXZ"  # January .. December
 LOOKBACK_DAYS = 10
-CONTRACTS_PER_RUN = 4
+CURVE_MONTHS = 6
+EARLIEST_LAST_TRADING_DAY = 18  # day of the month before delivery
+LATEST_LAST_TRADING_DAY = 22
+CALLS_PER_MINUTE = 5
 
 _SCHEMA = json.loads(
     (Path(__file__).resolve().parents[1] / "contracts" / "evidence_record.schema.json").read_text()
@@ -41,13 +47,26 @@ _EVIDENCE = Draft202012Validator(_SCHEMA, format_checker=FormatChecker())
 
 
 def candidate_contracts(today: date) -> list[tuple[str, str]]:
-    """(ticker, contract month) for this month and the next three, e.g. ("CLF7", "2027-01")."""
+    """(ticker, contract month), e.g. ("CLF7", "2027-01"), for every contract that
+    may have been among the front six months on a day of the lookback window.
+
+    The first is the front month on the window's first day: next month's
+    contract, or the one after if next month's may already have expired. The
+    last is the sixth month after today's front, which moves one month on once
+    next month's contract may have expired.
+    """
+    start = today - timedelta(days=LOOKBACK_DAYS)
+    first = _month_index(start) + (1 if start.day <= LATEST_LAST_TRADING_DAY else 2)
+    last = _month_index(today) + CURVE_MONTHS + (0 if today.day < EARLIEST_LAST_TRADING_DAY else 1)
     out = []
-    for step in range(CONTRACTS_PER_RUN):
-        index = today.month - 1 + step
-        year, month = today.year + index // 12, index % 12 + 1
+    for index in range(first, last + 1):
+        year, month = index // 12, index % 12 + 1
         out.append((f"CL{MONTH_CODES[month - 1]}{year % 10}", f"{year:04d}-{month:02d}"))
     return out
+
+
+def _month_index(day: date) -> int:
+    return day.year * 12 + day.month - 1
 
 
 def fetch_cl_settlements(
@@ -55,15 +74,27 @@ def fetch_cl_settlements(
     api_key: str,
     retrieved_at: datetime,
     get_json: Callable[[str], object] | None = None,
+    pause: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> StewardResult:
-    """Fetch the settled sessions of the candidate contracts. Problems never raise."""
+    """Fetch the settled sessions of the candidate contracts. Problems never raise.
+
+    Before a call that would be the sixth within a minute, it waits until the
+    minute is over (a little over a minute when there are seven contracts).
+    """
     if retrieved_at.tzinfo is None:
         raise ValueError("retrieved_at must be timezone-aware")
     read = get_json or _default_get_json
     today = retrieved_at.astimezone(timezone.utc).date()
     start = (today - timedelta(days=LOOKBACK_DAYS)).isoformat()
     result = StewardResult()
+    sent: list[float] = []
     for ticker, month in candidate_contracts(today):
+        if len(sent) >= CALLS_PER_MINUTE:
+            wait = 61 - (clock() - sent[-CALLS_PER_MINUTE])  # one second spare
+            if wait > 0:
+                pause(wait)
+        sent.append(clock())
         url = f"{BASE}/{ticker}?resolution=1session&window_start.gte={start}&limit=50&apiKey={api_key}"
         try:
             payload = read(url)
