@@ -39,10 +39,14 @@ from core.calcs import (
     weekly_stock_surprise,
 )
 from core.gates import citation_problems, decision_without_gap, has_expectations_gap
+from steward.eia import HISTORY_VINTAGE
 from store import StoreError
 
 SPEC_VERSION = "2026.12.1"
 RISK_NOTE = "The risk and feasibility gate has not run. This forecast is a research record."
+# Cushing and Gulf Coast weeks listed for the models. With years of history in
+# the store, listing every week would make each paid call far larger.
+REGIONAL_CALC_WEEKS = 8
 
 _ROOT = Path(__file__).resolve().parents[1]
 _AGENTS = _ROOT / "agents"
@@ -197,10 +201,13 @@ def weekly_run(
             file.write(json.dumps(line, sort_keys=True) + "\n")
         rejected += 1
 
+    # History backfill is for core/; the models see only regular releases.
+    # core/ and the citation check still get every record.
+    evidence = agent_evidence(records)
     steward = load_agent("data-steward")
-    add(steward, "orchestrator", "evidence_record_batch", {"records": records})
+    add(steward, "orchestrator", "evidence_record_batch", {"records": evidence})
 
-    if not records:
+    if not evidence:
         decision = "insufficient_evidence"
         payload = _decision_body(
             decision,
@@ -216,6 +223,7 @@ def weekly_run(
             client=client,
             store=store,
             records=records,
+            evidence=evidence,
             events=events,
             question=question,
             track=track,
@@ -236,7 +244,12 @@ def weekly_run(
     return WeeklyRun(run_id, messages, decision, logged, issues, rejected)
 
 
-def _research(*, add, client, store, records, events, question, track, as_of, issues, reject) -> tuple[str, str | None]:
+def agent_evidence(records: list[dict]) -> list[dict]:
+    """The records sent to the models: everything except history backfill."""
+    return [record for record in records if record.get("vintage") != HISTORY_VINTAGE]
+
+
+def _research(*, add, client, store, records, evidence, events, question, track, as_of, issues, reject) -> tuple[str, str | None]:
     orchestrator = load_agent("orchestrator")
     mechanism = load_agent("mechanism-crude")
     expectations_agent = load_agent("expectations")
@@ -245,7 +258,7 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         "question": question,
         "track": track,
         "as_of": _iso_z(as_of),
-        "evidence": records,
+        "evidence": evidence,
         "events": events,
         "calculations": _calculations(records, events),
     }
@@ -543,7 +556,7 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "result": result,
             "records": week["records"],
         })
-    for week in weekly_regional_crude(records):
+    for week in weekly_regional_crude(records)[-REGIONAL_CALC_WEEKS:]:
         out.append({
             "name": f"regional_crude_week_ending_{week['week_ending']}",
             "code_ref": "core.calcs.weekly_regional_crude",
