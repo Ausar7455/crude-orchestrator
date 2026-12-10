@@ -361,6 +361,7 @@ def balance_rows(period="2026-11-27"):
         {"period": period, "series": "WCRIMUS2", "value": "5704", "units": "MBBL/D"},
         {"period": period, "series": "WCREXUS2", "value": "3722", "units": "MBBL/D"},
         {"period": period, "series": "WCRRIUS2", "value": "17405", "units": "MBBL/D"},
+        {"period": period, "series": "WCSSTUS1", "value": "270458", "units": "MBBL"},
     ]
 
 
@@ -378,7 +379,16 @@ def fetch_balance(rows, **kwargs):
 
 
 def test_balance_covers_stocks_production_imports_exports_and_refinery_runs():
-    assert BALANCE_SERIES == ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2")
+    assert BALANCE_SERIES == ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2", "WCSSTUS1")
+
+
+def test_spr_stocks_come_in_the_balance_as_a_stock_in_thousand_barrels():
+    result, _ = fetch_balance(balance_rows())
+    [spr] = [r for r in result.records if r["series_id"] == "PET.WCSSTUS1.W"]
+    assert spr["record_id"] == "ev_PET_WCSSTUS1_W_20261127_first_release"
+    assert spr["observation_type"] == "stock"
+    assert spr["unit"] == "thousand barrels"
+    assert spr["value"] == 270458
 
 
 def test_one_week_of_the_balance_gives_five_valid_records():
@@ -422,7 +432,7 @@ def test_balance_defaults_to_four_weeks_so_the_prior_stock_levels_come_too():
 def test_two_weeks_of_the_same_series_are_two_records():
     result, _ = fetch_balance(balance_rows("2026-11-27") + balance_rows("2026-11-20"))
     assert result.rejected == []
-    assert len(result.records) == 10
+    assert len(result.records) == 12
     ids = {record["record_id"] for record in result.records}
     assert "ev_PET_WCESTUS1_W_20261120_first_release" in ids
 
@@ -431,14 +441,14 @@ def test_a_flow_in_the_wrong_unit_is_rejected_and_names_its_series():
     rows = balance_rows()
     rows[2] = {**rows[2], "units": "MBBL"}  # imports reported as a level, not per day
     result, _ = fetch_balance(rows)
-    assert len(result.records) == 4
+    assert len(result.records) == 5
     assert result.rejected == [{"period": "2026-11-27", "reason": "WCRIMUS2: unexpected unit: MBBL"}]
 
 
 def test_a_series_outside_the_balance_is_rejected():
     rows = balance_rows() + [{"period": "2026-11-27", "series": "WCRNTUS2", "value": "1982", "units": "MBBL/D"}]
     result, _ = fetch_balance(rows)
-    assert len(result.records) == 5
+    assert len(result.records) == 6
     assert result.rejected == [{"period": "2026-11-27", "reason": "WCRNTUS2: series is not in the weekly balance"}]
 
 
@@ -561,5 +571,5 @@ def test_eia_evidence_joins_the_weekly_balance_and_spot_prices():
     ids = {record["record_id"] for record in result.records}
     assert "ev_PET_WCESTUS1_W_20261127_first_release" in ids
     assert "ev_PET_RWTC_D_20261201_first_release" in ids
-    assert len(result.records) == 7
+    assert len(result.records) == 8
     assert result.rejected == []

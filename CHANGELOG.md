@@ -118,3 +118,22 @@
   calc tool in this run, AGENTS.md rule 2). It quotes record values, leaves
   calculations empty unless core/ supplied a result, and keeps the contract
   short. Every agent is asked for compact JSON, so replies fit the token limit.
+- core/calcs.py: new weekly_crude_balance. From the EIA weekly records it
+  computes, per week, the flow balance (production + imports - exports -
+  refinery inputs, kb/d), the stock change that flow implies, the reported
+  stock change, and what the flows do not explain. Tests in
+  tests/test_crude_balance.py. The weekly runner sends these results to every
+  agent as `calculations`, and every agent is told to quote them and not to do
+  arithmetic (AGENTS.md rule 2).
+- core/calcs.py: new daily_brent_wti_spread. For each day with both EIA spot
+  prices it gives Brent minus WTI (USD/bbl, to the cent) and the change from
+  the previous such day. Tests in tests/test_brent_wti_spread.py. The weekly
+  runner adds these to `calculations` for every agent.
+- steward/eia.py: the weekly balance request now also fetches Strategic
+  Petroleum Reserve stocks (PET.WCSSTUS1.W, thousand barrels). core/calcs.py
+  weekly_crude_balance adds spr_stock_change_kbbl, total_stock_change_kbbl
+  (commercial plus SPR) and unexplained_incl_spr_kbbl when both weeks' SPR
+  levels are there, and None otherwise. An SPR release adds barrels that are
+  not production or imports, so it showed up as unexplained. EIA's crude
+  "adjustment" is not published weekly through its API (monthly only), so it
+  is not fetched.

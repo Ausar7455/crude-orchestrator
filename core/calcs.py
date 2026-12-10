@@ -5,7 +5,7 @@ but only this code computes them. Change only with a passing test.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Iterable, Sequence
 
 GALLONS_PER_BARREL = 42
@@ -48,6 +48,127 @@ def balance_residual(
     """
     implied = production + imports - exports - refinery_inputs - other
     return implied - stock_change
+
+
+# EIA weekly series used in the US crude balance, and the unit each must carry.
+CRUDE_BALANCE_SERIES = {
+    "PET.WCESTUS1.W": ("stocks", "thousand barrels"),
+    "PET.WCRFPUS2.W": ("production", "thousand b/d"),
+    "PET.WCRIMUS2.W": ("imports", "thousand b/d"),
+    "PET.WCREXUS2.W": ("exports", "thousand b/d"),
+    "PET.WCRRIUS2.W": ("refinery_inputs", "thousand b/d"),
+    "PET.WCSSTUS1.W": ("spr_stocks", "thousand barrels"),
+}
+DAYS_PER_WEEK = 7
+
+
+def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
+    """The US commercial crude balance, one entry per week, oldest first.
+
+    For each week with production, imports, exports and refinery inputs, plus
+    commercial stocks for that week and the week before:
+      flow_balance_kbd          production + imports - exports - refinery inputs
+      implied_stock_change_kbbl seven days of that flow
+      reported_stock_change_kbbl stocks minus last week's stocks
+      unexplained_kbbl          reported minus implied
+    When Strategic Petroleum Reserve stocks are there for both weeks, also:
+      spr_stock_change_kbbl     SPR stocks minus last week's
+      total_stock_change_kbbl   reported (commercial) change plus the SPR change
+      unexplained_incl_spr_kbbl total change minus implied; what is left is
+                                mostly EIA's "adjustment", which it does not
+                                publish weekly through its API
+    Otherwise those three are None. A week with any other piece missing is skipped. When a value was published more
+    than once, the latest published_at wins. Records of other series are ignored.
+    """
+    latest: dict[tuple[str, str], dict] = {}
+    for record in records:
+        known = CRUDE_BALANCE_SERIES.get(record.get("series_id"))
+        if known is None:
+            continue
+        kind, unit = known
+        if record.get("unit") != unit:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {unit!r}")
+        key = (kind, record["observation_period"]["end"])
+        if key not in latest or _parse(record["published_at"]) > _parse(latest[key]["published_at"]):
+            latest[key] = record
+
+    weeks = []
+    for week in sorted({end for kind, end in latest if kind == "stocks"}):
+        prior = (date.fromisoformat(week) - timedelta(days=DAYS_PER_WEEK)).isoformat()
+        needed = [(kind, week) for kind in ("stocks", "production", "imports", "exports", "refinery_inputs")]
+        needed.append(("stocks", prior))
+        if any(key not in latest for key in needed):
+            continue
+        value = {kind: latest[(kind, week)]["value"] for kind, _ in needed[:5]}
+        flow = value["production"] + value["imports"] - value["exports"] - value["refinery_inputs"]
+        reported = value["stocks"] - latest[("stocks", prior)]["value"]
+        implied = flow * DAYS_PER_WEEK
+        spr_change = total = unexplained_spr = None
+        spr_keys = [("spr_stocks", week), ("spr_stocks", prior)]
+        if all(key in latest for key in spr_keys):
+            spr_change = latest[spr_keys[0]]["value"] - latest[spr_keys[1]]["value"]
+            total = reported + spr_change
+            unexplained_spr = -balance_residual(implied, 0, 0, 0, 0, total)
+            needed += spr_keys
+        weeks.append({
+            "week_ending": week,
+            "flow_balance_kbd": flow,
+            "implied_stock_change_kbbl": implied,
+            "reported_stock_change_kbbl": reported,
+            # balance_residual gives implied minus reported; this is the other way round.
+            "unexplained_kbbl": -balance_residual(implied, 0, 0, 0, 0, reported),
+            "spr_stock_change_kbbl": spr_change,
+            "total_stock_change_kbbl": total,
+            "unexplained_incl_spr_kbbl": unexplained_spr,
+            "records": [latest[key]["record_id"] for key in needed],
+        })
+    return weeks
+
+
+# EIA daily spot price series for the Brent-WTI spread.
+BRENT_SPOT = "PET.RBRTE.D"
+WTI_SPOT = "PET.RWTC.D"
+SPOT_UNIT = "USD/bbl"
+
+
+def daily_brent_wti_spread(records: Iterable[dict]) -> list[dict]:
+    """Brent minus WTI spot, one entry per day that has both prices, oldest first.
+
+    Each entry: date, brent_usd_bbl, wti_usd_bbl, spread_usd_bbl (rounded to the
+    cent), change_from_prior_usd_bbl (against the previous day that had both
+    prices; None for the first), and the two record ids. When a price was
+    published more than once, the latest published_at wins. Other series are
+    ignored; a spot price in another unit is refused.
+    """
+    latest: dict[tuple[str, str], dict] = {}
+    for record in records:
+        series = record.get("series_id")
+        if series not in (BRENT_SPOT, WTI_SPOT):
+            continue
+        if record.get("unit") != SPOT_UNIT:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {SPOT_UNIT!r}")
+        key = (series, record["observation_period"]["end"])
+        if key not in latest or _parse(record["published_at"]) > _parse(latest[key]["published_at"]):
+            latest[key] = record
+
+    days = []
+    previous = None
+    for day in sorted({end for _, end in latest}):
+        brent = latest.get((BRENT_SPOT, day))
+        wti = latest.get((WTI_SPOT, day))
+        if brent is None or wti is None:
+            continue
+        value = round(spread(brent["value"], wti["value"]), 2)
+        days.append({
+            "date": day,
+            "brent_usd_bbl": brent["value"],
+            "wti_usd_bbl": wti["value"],
+            "spread_usd_bbl": value,
+            "change_from_prior_usd_bbl": None if previous is None else round(value - previous, 2),
+            "records": [brent["record_id"], wti["record_id"]],
+        })
+        previous = value
+    return days
 
 
 def brier_score(probabilities: Sequence[float], outcomes: Sequence[int]) -> float:
