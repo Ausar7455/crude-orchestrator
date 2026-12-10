@@ -9,7 +9,7 @@
     "title": {"type": "string"},
     "jurisdictions": {"type": "array", "items": {"type": "string"}},
     "entities": {"type": "array", "items": {"type": "string"}},
-    "instrument": {"enum": ["tariff", "quota", "ban", "export_control", "sanction", "price_cap", "production_quota", "inspection", "physical_attack", "outage", "other"]},
+    "instrument": {"enum": ["tariff", "quota", "ban", "export_control", "sanction", "price_cap", "production_quota", "inspection", "physical_attack", "outage", "spr_release", "other"]},
     "status": {"enum": ["rumored", "proposed", "enacted", "effective", "enforced", "amended", "suspended", "revoked"]},
     "announced_at": {"type": ["string", "null"], "format": "date-time"},
     "effective_at": {"type": ["string", "null"], "format": "date-time"},

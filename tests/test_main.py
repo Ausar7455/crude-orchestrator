@@ -396,3 +396,71 @@ def test_run_says_where_rejected_replies_were_saved(tmp_path, capsys):
     assert code == 0
     assert seen["rejected_path"] == tmp_path / "rejected_replies.jsonl"
     assert f"1 rejected model reply was saved to {tmp_path / 'rejected_replies.jsonl'}" in printed
+
+
+# --- DOE SPR notices typed in by the owner ----------------------------------------
+
+def run_with_notices(tmp_path, notices_text, run_week=None):
+    from run.main import main
+
+    path = tmp_path / "spr_notices.yaml"
+    path.write_text(notices_text, encoding="utf-8")
+    return main(
+        ["--store", str(tmp_path / "research.db"), "--dry-run"],
+        env_path=env_file(tmp_path, EIA_API_KEY="eia-key"),
+        environ={},
+        fetch_eia=Fetch(StewardResult(records=[eia_record()])),
+        fetch_cftc=Fetch(StewardResult(records=[cftc_record()])),
+        spr_notices_path=path,
+        now=datetime(2026, 12, 10, 16, 0, tzinfo=timezone.utc),
+    )
+
+
+def test_spr_notices_are_saved_as_evidence_and_events(tmp_path, capsys):
+    from tests.test_spr_notices import NOTICE
+
+    assert run_with_notices(tmp_path, NOTICE) == 0
+    with Store(tmp_path / "research.db") as store:
+        assert "ev_DOE_SPR_2026_101" in [r["record_id"] for r in store.evidence()]
+        [event] = store.events()
+        assert event["event_id"] == "evt_2026_101"
+        assert event["status"] == "effective"
+
+
+def test_a_second_run_with_the_same_notices_adds_nothing(tmp_path, capsys):
+    from tests.test_spr_notices import NOTICE
+
+    assert run_with_notices(tmp_path, NOTICE) == 0
+    assert run_with_notices(tmp_path, NOTICE) == 0
+    with Store(tmp_path / "research.db") as store:
+        assert len(store.event_snapshots("evt_2026_101")) == 1
+
+
+def test_a_new_status_entry_adds_a_snapshot(tmp_path, capsys):
+    from tests.test_spr_notices import NOTICE
+
+    assert run_with_notices(tmp_path, NOTICE.replace(
+        '      - {at: "2026-12-01T14:00:00Z", status: effective}\n', "")) == 0
+    assert run_with_notices(tmp_path, NOTICE) == 0
+    with Store(tmp_path / "research.db") as store:
+        assert [s["status"] for s in store.event_snapshots("evt_2026_101")] == ["enacted", "effective"]
+
+
+def test_editing_a_saved_notice_is_reported_not_applied(tmp_path, capsys):
+    from tests.test_spr_notices import NOTICE
+
+    assert run_with_notices(tmp_path, NOTICE) == 0
+    capsys.readouterr()
+    assert run_with_notices(tmp_path, NOTICE.replace("volume_kbbl: 10000", "volume_kbbl: 12000")) == 1
+    err = capsys.readouterr().err
+    assert "evt_2026_101" in err and "changed" in err
+    with Store(tmp_path / "research.db") as store:
+        [record] = [r for r in store.evidence() if r["record_id"] == "ev_DOE_SPR_2026_101"]
+        assert record["value"] == 10000
+
+
+def test_a_bad_notice_is_printed_and_the_run_stops(tmp_path, capsys):
+    from tests.test_spr_notices import NOTICE
+
+    assert run_with_notices(tmp_path, NOTICE.replace("action: sale", "action: banana")) == 1
+    assert "SPR notices rejected evt_2026_101" in capsys.readouterr().err

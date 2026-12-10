@@ -662,3 +662,18 @@ def test_agents_receive_the_brent_wti_spread_computed_in_core(tmp_path):
         assert spreads[-1]["result"]["spread_usd_bbl"] == 17.15
         assert spreads[-1]["result"]["change_from_prior_usd_bbl"] == 5.54
         assert len(spreads[-1]["records"]) == 2
+
+
+def test_agents_see_the_event_ledger_as_it_stood_at_the_cutoff(tmp_path):
+    from tests.test_events_as_of import event as spr_event
+
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        store.append_evidence(evidence(published_at="2026-11-18T15:30:00Z"))
+        store.append_event(spr_event())
+        # Announced 2026-11-15, deliveries started 2026-12-01: the 2026-12-01 entry is
+        # dropped if the cutoff is earlier.
+        weekly_run(store=store, as_of=datetime(2026, 11, 20, tzinfo=timezone.utc), client=client,
+                   run_id="run_x", now=NOW, question=QUESTION)
+    events = [e for e in user_data(client.calls[0])["events"] if e["event_id"] == "evt_2026_101"]
+    assert [e["status"] for e in events] == ["enacted"]

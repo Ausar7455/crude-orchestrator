@@ -14,6 +14,11 @@ p0_free_now:
     # EIA's crude 'adjustment' is monthly only in the API (MCRUA_NUS_2, route petroleum/sum/snd); no weekly series.
     cadence: weekly report Wed 10:30 ET (shifted on holidays); daily prices
     cost: free
+  doe_spr_notices:
+    what: DOE Strategic Petroleum Reserve sale, exchange and loan notices (volume, delivery window, status)
+    access: none machine-readable (checked 2026-12-10); the owner types notices into config/spr_notices.yaml
+    loaded_by: steward/spr_notices.py  # no network call, so not on the allowlist
+    cost: free
   cftc_cot:
     what: Commitments of Traders, disaggregated (producer/merchant, swap dealers, managed money)
     access: CFTC Public Reporting Environment (Socrata API), https://publicreporting.cftc.gov , no key needed (app token optional)

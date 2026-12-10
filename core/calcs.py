@@ -197,3 +197,21 @@ def point_in_time(records: Iterable[dict], cutoff: datetime) -> list[dict]:
     if cutoff.tzinfo is None:
         raise ValueError("cutoff must be timezone-aware")
     return [r for r in records if _parse(r["published_at"]) <= cutoff]
+
+
+def events_as_of(events: Iterable[dict], cutoff: datetime) -> list[dict]:
+    """The event ledger as it stood at the cutoff.
+
+    Keeps only history entries dated at or before the cutoff, and sets the
+    status to the last one kept. An event with no entry by then is left out.
+    The inputs are not changed.
+    """
+    if cutoff.tzinfo is None:
+        raise ValueError("cutoff must be timezone-aware")
+    kept = []
+    for event in events:
+        history = [h for h in event.get("history", []) if _parse(h["at"]) <= cutoff]
+        if not history:
+            continue
+        kept.append({**event, "history": history, "status": history[-1]["status"]})
+    return kept
