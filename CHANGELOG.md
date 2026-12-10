@@ -283,3 +283,11 @@
   separate the routes; the missing Gulf sour, coast-Cushing and pipeline data go
   under missing_information. agents/05-challenger.md: the matching rivals.
   From an Ask Ray answer, 2026-12-10.
+- agents/03-mechanism-crude.md: read the regional crude series over several
+  weeks for where SPR barrels were offset (import replacement, refinery
+  absorption, the Cushing link); higher runs do not by themselves weaken M1-M2;
+  PADD 3 stocks alone do not tell the routes apart; conflicting signals are
+  mixed or unresolved; no seasonal baseline exists yet. Corrects the first
+  version, which read lower imports or higher runs as supporting the Cushing
+  link. agents/05-challenger.md: look-alikes for a Cushing link. From the Ask
+  Ray answer ray_58e724979e, 2026-12-10.

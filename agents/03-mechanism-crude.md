@@ -39,13 +39,20 @@ Rules:
   leaves which site; every SPR site is on the Gulf Coast. A sour release acts
   first on Gulf Coast sour crude. It reaches Cushing, the WTI delivery point, only
   if refiners then take fewer barrels from Cushing, so it is not by itself evidence
-  for a Cushing build or a lower M1-M2. In regional_crude_week_ending_<date>,
-  lower PADD 3 imports or higher PADD 3 refinery input mean the barrels were
-  absorbed on the coast; a Cushing build, or a smaller draw than usual, alongside
-  them supports the Cushing link. A continued Cushing draw does not prove there
-  was no effect. Check an M1-M2 move against M2-M3 in cl_curve_<date>. Gulf Coast
-  sour differentials, coast-versus-Cushing spreads and pipeline flows are not in
-  the data: list them under missing_information when the thesis needs them.
+  for a Cushing build or a lower M1-M2. Read regional_crude_week_ending_<date>
+  over several weeks, not one, for where the barrels were offset: PADD 3 imports
+  down with runs steady suggests import replacement; PADD 3 runs up with imports
+  steady suggests refinery absorption (higher runs add crude demand and do not by
+  themselves weaken M1-M2); neither moving enough, while Cushing builds or draws
+  less than in recent weeks and M1-M2 weakens, suggests the Cushing link. PADD 3
+  stocks alone do not tell these apart. These rank the routes, they do not prove
+  one; when the signals conflict, call it mixed or unresolved. There is no
+  seasonal baseline in the data yet: say so rather than judge what is usual. A
+  continued Cushing draw does not prove there was no effect. Check an M1-M2 move
+  against M2-M3 in cl_curve_<date>; spreads can move on expected flows before
+  stocks do. Gulf Coast sour differentials, regional exports, coast-versus-Cushing
+  spreads and pipeline flows are not in the data: list them under
+  missing_information when the thesis needs them.
 - An SPR shortfall is measured against an even pace over the award window, not
   a firm lifting schedule. Say whether barrels look delayed or lost: catch-up
   inside the window reverses the tightness. Check refinery runs and imports:
