@@ -106,3 +106,15 @@
   not be confirmed, so published_at is the time the value was first fetched.
   New fetch_eia_evidence joins the weekly balance and spot; `python -m run`
   uses it. Tests in tests/test_eia_steward.py.
+
+## Unreleased
+- The audit log now records each model call's stop_reason. A reply that stopped
+  before finishing (for example stop_reason max_tokens) is rejected as
+  "model reply was cut off (stop_reason: ...)" instead of "model did not return JSON".
+- Each agent call now allows 16000 output tokens (was 8000). Current models
+  think before answering and that thinking counts against the limit, so the
+  mechanism agent's reply was being cut off.
+- agents/03-mechanism-crude.md: the agent no longer does arithmetic (it has no
+  calc tool in this run, AGENTS.md rule 2). It quotes record values, leaves
+  calculations empty unless core/ supplied a result, and keeps the contract
+  short. Every agent is asked for compact JSON, so replies fit the token limit.

@@ -33,11 +33,12 @@ class GuardedClient:
         self.evaluator = evaluator or BasicEvaluator()
         self.messages = _Messages(self)
 
-    def _log(self, model, decision, reason="", nchars=None):
+    def _log(self, model, decision, reason="", nchars=None, stop_reason=None):
         self.audit_path.parent.mkdir(parents=True, exist_ok=True)
         rec = {"at": datetime.now(timezone.utc).isoformat(), "source_id": SOURCE_ID,
                "url": f"https://{HOST}/v1/messages", "model": model,
-               "decision": decision, "reason": reason, "chars": nchars}
+               "decision": decision, "reason": reason, "chars": nchars,
+               "stop_reason": stop_reason}
         with self.audit_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec) + "\n")
 
@@ -50,11 +51,14 @@ class GuardedClient:
             raise GatewayBlocked(f"{SOURCE_ID}: {v.reason}")
         response = self.inner.messages.create(**kwargs)
         text = "".join(getattr(b, "text", "") for b in getattr(response, "content", []) or [])
+        # Why the model stopped writing: "end_turn" means it finished;
+        # "max_tokens" means it ran out of room and the reply is cut off.
+        stop = getattr(response, "stop_reason", None)
         v = self.evaluator.check_response(req, text.encode("utf-8"))
         if not v.allow:
-            self._log(model, "quarantined", v.reason, len(text))
+            self._log(model, "quarantined", v.reason, len(text), stop)
             raise GatewayBlocked(f"{SOURCE_ID}: {v.reason}")
-        self._log(model, "allowed", nchars=len(text))
+        self._log(model, "allowed", nchars=len(text), stop_reason=stop)
         return response
 
 
