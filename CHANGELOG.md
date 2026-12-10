@@ -376,3 +376,17 @@
 - agents/03-mechanism-crude.md: prefer the chosen baseline, quote the surprise
   figures without adding up weeks, and treat it as a surprise against the
   season, not against analyst expectations.
+- E2b-2a, regional disruption ledger (Ask Ray ray_080a131fb7). New schema
+  contracts/regional_disruption.schema.json with tests: one owner-typed
+  Gulf Coast or Cushing disruption (location, kind, cause, capacity lost %,
+  its denominator, start, restoration or null, optional storm_landfall,
+  https evidence links, status confirmed or uncertain).
+  config/regional_disruptions.yaml (empty, with the rules in its header);
+  steward/regional_disruptions.py checks each entry and gives a reason for any
+  it rejects. core/disruptions.py with tests: an event counts at >= 5% of
+  capacity (Gulf Coast) or >= 10% (Cushing) for >= 2 days; severe at >= 20% or
+  >= 7 days; it excludes every Saturday-to-Friday EIA week it touches plus 2
+  complete weeks after restoration (4 if severe), by the calendar. Only
+  confirmed entries count unless asked. Routine maintenance and the year-end
+  tax draw (ray_d18c792ec3) are seasonality and are not entered. Not yet used
+  by the seasonal figures (E2b-2b).

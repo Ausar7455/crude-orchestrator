@@ -1,0 +1,47 @@
+# Physical disruptions at the Gulf Coast (PADD 3) and Cushing, typed in by the owner.
+#
+# Used only to leave disrupted weeks out of the seasonal baseline. The rules
+# (core/disruptions.py, from Ask Ray ray_080a131fb7) are fixed in advance, so
+# a week is never dropped because its stock change looked odd:
+#
+# - Counts when it removes at least 5% of the capacity at the Gulf Coast
+#   (refinery, port, upstream) or 10% at Cushing (pipeline_inbound,
+#   pipeline_outbound, storage), for at least two days.
+# - Severe when at least 20%, or at least 7 days.
+# - Leaves out every EIA week (Saturday to Friday) it touches, plus the next 2
+#   complete weeks after restoration (4 if severe).
+# - Gulf Coast and Cushing are separate: list an event once for each place it hit.
+# - Do NOT enter routine refinery maintenance or the year-end tax draw: those
+#   are normal seasonality (ray_d18c792ec3).
+#
+# Fields (contracts/regional_disruption.schema.json):
+#   disruption_id      dis_YYYY_NNN, never reused
+#   title              short description
+#   location           gulf_coast or cushing
+#   kind               see above
+#   cause (optional)   hurricane, tropical_storm, freeze, fire, power, mechanical, other, unknown
+#   capacity_lost_pct  peak share lost, 0-100
+#   denominator        what the share is of, e.g. PADD 3 operable crude distillation capacity
+#   start              first day of the shutdown (precautionary shutdowns count)
+#   restoration        the day capacity was back, or null while ongoing
+#   storm_landfall     (optional) true if a named storm made landfall; sensitivity checks only
+#   evidence_urls      https links (EIA, NHC, BSEE, Coast Guard, company notices)
+#   status             uncertain until the owner has checked the links, then confirmed
+#   notes (optional)
+#
+# Example (not real, kept as a comment):
+#
+#  - disruption_id: dis_2021_001
+#    title: Hurricane shuts Louisiana refineries
+#    location: gulf_coast
+#    kind: refinery
+#    cause: hurricane
+#    capacity_lost_pct: 10
+#    denominator: PADD 3 operable crude distillation capacity
+#    start: 2021-08-29
+#    restoration: 2021-09-02
+#    storm_landfall: true
+#    evidence_urls: [https://www.eia.gov/...]
+#    status: uncertain
+
+disruptions: []
