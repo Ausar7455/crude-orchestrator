@@ -125,3 +125,7 @@
   tests/test_crude_balance.py. The weekly runner sends these results to every
   agent as `calculations`, and every agent is told to quote them and not to do
   arithmetic (AGENTS.md rule 2).
+- core/calcs.py: new daily_brent_wti_spread. For each day with both EIA spot
+  prices it gives Brent minus WTI (USD/bbl, to the cent) and the change from
+  the previous such day. Tests in tests/test_brent_wti_spread.py. The weekly
+  runner adds these to `calculations` for every agent.

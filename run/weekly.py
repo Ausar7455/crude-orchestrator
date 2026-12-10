@@ -23,7 +23,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-from core.calcs import brier_score, weekly_crude_balance
+from core.calcs import brier_score, daily_brent_wti_spread, weekly_crude_balance
 from core.gates import citation_problems, decision_without_gap, has_expectations_gap
 from store import StoreError
 
@@ -524,6 +524,13 @@ def _calculations(records: list[dict]) -> list[dict]:
             "code_ref": "core.calcs.weekly_crude_balance",
             "result": result,
             "records": week["records"],
+        })
+    for day in daily_brent_wti_spread(records):
+        out.append({
+            "name": f"brent_wti_spread_{day['date']}",
+            "code_ref": "core.calcs.daily_brent_wti_spread",
+            "result": {key: value for key, value in day.items() if key != "records"},
+            "records": day["records"],
         })
     return out
 
