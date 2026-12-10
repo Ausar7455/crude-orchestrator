@@ -36,6 +36,11 @@ def test_the_mechanism_agent_has_the_spr_checklist():
         "unresolved",
         "not cancellation",
         "prompt market",
+        "spr_delivery_months_<date>",
+        "partial anticipation",
+        "fully priced in",
+        "no single",
+        "change in expected",
     ):
         assert phrase in text, phrase
 
