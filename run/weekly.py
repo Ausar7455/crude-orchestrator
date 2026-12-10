@@ -31,6 +31,7 @@ from core.calcs import (
     spr_combined_pace,
     spr_delivery_pace,
     spr_scheduled_week,
+    spr_shortfall_change,
     weekly_crude_balance,
     weekly_regional_crude,
     weekly_stock_surprise,
@@ -583,6 +584,14 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "code_ref": "core.calcs.spr_combined_pace",
             "result": {key: value for key, value in combined.items() if key != "records"},
             "records": combined["records"],
+        })
+    change = spr_shortfall_change(records, events)
+    if change is not None:
+        out.append({
+            "name": f"spr_shortfall_change_{change['latest_spr_week']}",
+            "code_ref": "core.calcs.spr_shortfall_change",
+            "result": {key: value for key, value in change.items() if key != "records"},
+            "records": change["records"],
         })
     week = spr_scheduled_week(pace)
     if week is not None:

@@ -291,3 +291,15 @@
   version, which read lower imports or higher runs as supporting the Cushing
   link. agents/05-challenger.md: look-alikes for a Cushing link. From the Ask
   Ray answer ray_58e724979e, 2026-12-10.
+- core/calcs.py spr_shortfall_change with tests: the combined SPR shortfall's
+  change over the latest EIA week (barrels scheduled in the week minus barrels
+  drawn), labelled faster, slower or on_schedule. None when the week before is
+  missing or covered different releases. spr_combined_pace takes an optional
+  week to read the figure as it stood then. Listed in the weekly run as
+  spr_shortfall_change_<date>.
+- core/calcs.py weekly_regional_crude: four-week stock changes for Cushing and
+  PADD 3 and four-week averages for PADD 3 imports and refinery input
+  (REGIONAL_LOOKBACK_WEEKS = 4; Ask Ray: one week misleads; ray_b193674462 may
+  change the number).
+- agents/03-mechanism-crude.md: read the four-week figures, and read a narrowing
+  shortfall as catch-up and one that keeps widening as a lasting delay.
