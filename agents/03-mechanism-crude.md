@@ -47,8 +47,14 @@ Rules:
   themselves weaken M1-M2); neither moving enough, while Cushing builds or draws
   less than in recent weeks and M1-M2 weakens, suggests the Cushing link. PADD 3
   stocks alone do not tell these apart. These rank the routes, they do not prove
-  one; when the signals conflict, call it mixed or unresolved. There is no
-  seasonal baseline in the data yet: say so rather than judge what is usual. A
+  one; when the signals conflict, call it mixed or unresolved. To judge what is
+  usual, use regional_seasonal_week_ending_<date>: the latest week against the
+  same calendar window (+/- 17 days) in the prior 5 and 10 years. Quote the
+  deviation from both mean and median and deviation_in_stdevs; trust it less
+  when mean and median disagree, n is small, or 5y and 10y differ (a structural
+  change). Seasonally unusual is not a fundamental surprise: the baseline has no
+  adjustment for refinery maintenance, exports, hurricanes or outages, and no curve
+  variables, so say what current conditions could explain the gap. A
   continued Cushing draw does not prove there was no effect. Check an M1-M2 move
   against M2-M3 in cl_curve_<date>; spreads can move on expected flows before
   stocks do. Gulf Coast sour differentials, regional exports, coast-versus-Cushing

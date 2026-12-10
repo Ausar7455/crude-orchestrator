@@ -855,3 +855,19 @@ def test_only_history_at_the_cutoff_counts_as_no_evidence(tmp_path):
         result = weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
     assert result.decision == "insufficient_evidence"
     assert client.calls == []
+
+
+def test_agents_receive_the_regional_seasonal_comparison(tmp_path):
+    fridays = _fridays("2026-12-04", 60)  # one prior year: five Fridays in the window
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(fridays[:-2], "latest_at_retrieval") + _regional_weeks(fridays[-2:], "first_release"):
+            store.append_evidence(record)
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        calcs = {c["name"]: c for c in user_data(call)["calculations"]}
+        calc = calcs["regional_seasonal_week_ending_2026-12-04"]
+        assert calc["code_ref"] == "core.calcs.regional_seasonal"
+        assert calc["result"]["metrics"]["padd3_imports_kbd"]["baselines"]["5y"]["n"] == 5
+        assert len(calc["records"]) < 20  # the latest week, not the history

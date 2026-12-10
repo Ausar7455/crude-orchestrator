@@ -103,7 +103,10 @@ def test_the_mechanism_agent_ranks_where_the_barrels_were_offset():
         "do not by themselves weaken m1-m2",
         "padd 3 stocks alone",
         "mixed or unresolved",
-        "no seasonal baseline",
+        "regional_seasonal_week_ending",
+        "seasonally unusual",
+        "not a fundamental surprise",
+        "no curve",
         "before stocks do",
         "four-week",
     ):

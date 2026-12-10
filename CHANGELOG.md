@@ -347,3 +347,15 @@
   the citation check still use them), and only the latest eight
   regional_crude_week_ending_<date> entries are listed, so a paid run does not
   grow with the history.
+- E2a-2, regional seasonal comparison. core/calcs.py regional_seasonal with
+  tests: the latest Cushing and Gulf Coast week against every week of the
+  prior 5 and 10 years whose Friday is within 17 days of the same date (five
+  Fridays a year). For Cushing and PADD 3 stock changes (weekly and four-week)
+  and PADD 3 imports and refinery input: n, years, mean, median, 10% trimmed
+  mean, stdev, deviation from mean and median, and deviation in stdevs. No
+  curve variables. Listed in the weekly run as
+  regional_seasonal_week_ending_<date>, citing only the latest week's records.
+  From the Ask Ray answer ray_b193674462, 2026-12-10.
+- agents/03-mechanism-crude.md: use that comparison to judge what is usual,
+  quote mean and median, trust it less when they or 5y and 10y disagree, and
+  treat "seasonally unusual" as different from a fundamental surprise.
