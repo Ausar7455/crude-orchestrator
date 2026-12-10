@@ -207,6 +207,34 @@
     transfers ending on or before the week.
   - adjustment_estimate_kbd: the per-day residual minus that baseline, a rough
     weekly adjustment.
+- core/calcs.py spr_delivery_pace: for each SPR release (not proposed or
+  revoked) with a delivery window and a DOE volume, the even-delivery pace,
+  what should have left by the latest EIA SPR week, what did leave (SPR stocks
+  at the last week before the window minus the latest), the shortfall, the
+  barrels and days remaining, the pace needed to finish in the window and the
+  days to finish at the observed pace. The draw is the whole reserve's change,
+  so releases with overlapping windows are named. Given to the agents as
+  spr_pace_<event_id> (tests/test_spr_pace.py); agents/03-mechanism-crude.md
+  points to it.
+- core/calcs.py spr_scheduled_week: the barrels the SPR releases are due to
+  deliver in the next EIA week, at an even pace (scheduled_kbbl) and at the
+  pace needed to finish on time (catch_up_kbbl, None when releases overlap).
+  Given to the agents as spr_scheduled_week_ending_<date>.
+- steward/eia.py: the weekly balance now fetches eight weeks (was four), so an
+  SPR level from before a recent release's delivery window is in the store.
+- agents/03-mechanism-crude.md: an SPR checklist (barrels per day, moved not
+  produced, size against the disruption, where the barrels land, crude versus
+  products, the emergency buffer). agents/05-challenger.md: SPR rival
+  explanations. tests/test_agent_specs.py checks both.
+- core/calcs.py spr_combined_pace: overlapping releases share one reserve draw,
+  so they are compared with it together (expected, drawn, shortfall,
+  remaining). spr_delivery_pace now leaves a release's own observed pace,
+  shortfall, remaining, required pace and days to finish empty when it
+  overlaps another. Given to the agents as spr_combined_pace_<date>.
+- agents/03-mechanism-crude.md: an SPR shortfall is against an even pace, not a
+  lifting schedule; delayed versus lost barrels; refinery runs and imports show
+  whether demand or supply drives it. agents/05-challenger.md: backwardation
+  alone weakly explains late pickups. From an Ask Ray answer, 2026-12-10.
 - run/ask_ray.py: questions for the owner to put to the Ask Ray chatbot when a
   run is stuck on cause and effect. A question is raised only when the
   orchestrator classes a disagreement as mechanism or expectations, or a scored

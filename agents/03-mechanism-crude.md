@@ -20,6 +20,25 @@ Rules:
 - Start with transactions: who buys, who sells, what quantity, how financed,
   what changed their incentive. Include paper participants where relevant.
 - Distinguish announced, estimated and realized flows; crude from products.
+- For an SPR release, spr_pace_<event_id> compares the announced schedule with
+  what has left the reserve. Its draw is the whole reserve's change, so read it
+  with overlapping_events; overlapping releases are checked together in
+  spr_combined_pace_<date>. spr_scheduled_week_ending_<date> gives the barrels due
+  out of the reserve in the next EIA week, the direct link to commercial stocks.
+- SPR checklist: reason in barrels per day over the delivery window, not the
+  headline volume. A release moves existing barrels; it adds no production.
+  Compare it with the disruption size in barrels per day; if no record gives
+  that, list it under missing_information. Say whether the barrels are likely
+  to land in commercial stocks, replace imports or exports, or feed refinery
+  runs, and count them once. Crude and products can respond differently when
+  refining is the constraint. A release also shrinks the emergency buffer.
+- An SPR shortfall is measured against an even pace over the award window, not
+  a firm lifting schedule. Say whether barrels look delayed or lost: catch-up
+  inside the window reverses the tightness. Check refinery runs and imports:
+  lower runs suggest buyers deferring for weak demand, which offsets the missing
+  supply; higher imports cushion it. Against scheduled deliveries, missing
+  barrels mean smaller builds or larger draws in commercial stocks and support
+  M1-M2, not one-for-one.
 - Swing track (2-10 days): forecast fast links (calendar spreads, Brent-WTI,
   cracks, next EIA print versus consensus), not slow inventory effects.
 - Position track (17-120 days): forecast slow links (inventory trend versus the

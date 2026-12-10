@@ -679,6 +679,49 @@ def test_agents_see_the_event_ledger_as_it_stood_at_the_cutoff(tmp_path):
     assert [e["status"] for e in events] == ["enacted"]
 
 
+def test_agents_receive_the_spr_delivery_pace_computed_in_core(tmp_path):
+    from steward.spr_notices import load_spr_notices
+    from tests.test_spr_pace import spr
+
+    notices_file = tmp_path / "spr_notices.yaml"
+    notices_file.write_text(
+        "notices:\n"
+        "  - event_id: evt_2026_101\n"
+        "    title: DOE emergency sale of 10 million barrels\n"
+        "    action: sale\n"
+        "    volume_kbbl: 10000\n"
+        "    delivery_start: 2026-12-01\n"
+        "    delivery_end: 2026-12-31\n"
+        "    source_url: https://www.energy.gov/hgeo/opr/example\n"
+        "    history:\n"
+        "      - {at: \"2026-11-15T20:00:00Z\", status: enacted}\n",
+        encoding="utf-8",
+    )
+    notices = load_spr_notices(notices_file, retrieved_at=datetime(2026, 11, 16, tzinfo=timezone.utc))
+    assert not notices.rejected
+
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        store.append_evidence(notices.records[0])
+        store.append_event(notices.events[0])
+        for week, value in (("2026-11-27", 410000), ("2026-12-04", 408800)):
+            store.append_evidence(dict(spr(week, value, published_at="2026-12-04T15:30:00Z"),
+                                       retrieved_at="2026-12-04T16:00:00Z", observation_type="stock",
+                                       vintage="first_release", geography="US", quality_flags=["ok"]))
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        [calc] = [c for c in user_data(call)["calculations"] if c["code_ref"] == "core.calcs.spr_delivery_pace"]
+        assert calc["name"] == "spr_pace_evt_2026_101"
+        assert calc["result"]["shortfall_kbbl"] == 90.3
+        assert calc["result"]["required_pace_kbd"] == 325.9
+        assert len(calc["records"]) == 3
+        [week] = [c for c in user_data(call)["calculations"] if c["code_ref"] == "core.calcs.spr_scheduled_week"]
+        assert week["name"] == "spr_scheduled_week_ending_2026-12-11"
+        assert week["result"]["scheduled_kbbl"] == 2258.1
+        assert len(week["records"]) == 3
+
+
 def test_agents_receive_the_stock_surprise_computed_in_core(tmp_path):
     from tests.test_stock_surprise import estimate
 

@@ -38,7 +38,9 @@ EASTERN = ZoneInfo("America/New_York")
 
 # EIA's weekly supply route: stocks and flows in one request.
 BALANCE_ENDPOINT = "https://api.eia.gov/v2/petroleum/sum/sndw/data/"
-BALANCE_WEEKS = 4
+# Eight weeks: the prior stock levels for week-on-week changes, and an SPR
+# level from before a recent release's delivery window (spr_delivery_pace).
+BALANCE_WEEKS = 8
 
 
 @dataclass(frozen=True)
@@ -171,8 +173,9 @@ def fetch_weekly_crude_balance(
     """Download stocks, production, imports, exports, refinery runs and SPR stocks.
 
     One request returns all six series. `weeks` is how many weeks to ask for,
-    newest first; the default of four brings the prior weeks' stock levels, so
-    a week-on-week change can be computed in core/. Holiday overrides work as in
+    newest first; the default of eight brings the prior weeks' stock levels, so
+    a week-on-week change can be computed in core/, and an SPR level from before
+    a recent release's delivery window. Holiday overrides work as in
     fetch_weekly_crude_stocks and apply to every series that week.
     """
     if not str(api_key).strip():

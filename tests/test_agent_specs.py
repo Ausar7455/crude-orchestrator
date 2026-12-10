@@ -1,0 +1,33 @@
+"""The agent specs carry the SPR rules the weekly run relies on."""
+from run.weekly import load_agent
+
+
+def flat(name):
+    """The spec as one lower-case line, so a phrase may wrap across lines."""
+    return " ".join(load_agent(name).instructions.split()).lower()
+
+
+def test_the_mechanism_agent_has_the_spr_checklist():
+    text = flat("mechanism-crude")
+    for phrase in (
+        "spr_pace_<event_id>",
+        "spr_scheduled_week_ending_<date>",
+        "spr_combined_pace_<date>",
+        "barrels per day",
+        "moves existing barrels",
+        "disruption size",
+        "imports or exports",
+        "crude and products",
+        "buffer",
+        "even pace",
+        "delayed or lost",
+        "refinery runs and imports",
+    ):
+        assert phrase in text, phrase
+
+
+def test_the_challenger_names_spr_rivals():
+    text = flat("challenger")
+    for phrase in ("triggered the release", "exported", "refinery outages", "already expected",
+                   "backwardation alone"):
+        assert phrase in text, phrase
