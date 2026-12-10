@@ -362,6 +362,10 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
                 issues.append(RISK_NOTE)
 
     payload = _decision_body(final, reasons, gate_1="pass", gate_2=gate_2, model_decision=model_decision)
+    # Kept for run/ask_ray.py: a mechanism or expectations disagreement raises
+    # a question for the owner.
+    if reply.get("disagreement_class"):
+        payload["disagreement_class"] = reply["disagreement_class"]
     if logged:
         payload["forecast_id"] = logged
     add(orchestrator, "weekly-run", "decision", payload)
