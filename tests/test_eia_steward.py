@@ -565,11 +565,97 @@ def test_eia_evidence_joins_the_weekly_balance_and_spot_prices():
     def get_json(url):
         if "/pri/spt/" in url:
             return payload(*spot_rows())
+        if "/sum/snd/" in url:
+            return payload(transfer_row())
         return payload(*balance_rows())
 
     result = fetch_eia_evidence(api_key="SECRETKEY123", retrieved_at=SPOT_RETRIEVED, get_json=get_json)
     ids = {record["record_id"] for record in result.records}
     assert "ev_PET_WCESTUS1_W_20261127_first_release" in ids
     assert "ev_PET_RWTC_D_20261201_first_release" in ids
-    assert len(result.records) == 8
+    assert "ev_PET_M_EPC0_TVP_NUS_MBBLD_M_202609_first_release" in ids
+    assert len(result.records) == 9
     assert result.rejected == []
+
+
+# --- Monthly transfers to crude oil supply ----------------------------------------
+#
+# EIA's weekly balance closes with "transfers to crude oil supply" and an
+# "adjustment"; the API carries neither weekly. The monthly transfers (crude
+# side) come about two months late and give core/ a baseline for the first.
+
+from steward.eia import TRANSFERS_SERIES, fetch_monthly_crude_transfers, transfers_source_url
+
+
+def transfer_row(period="2026-09", value="846", **overrides):
+    row = {"period": period, "series": TRANSFERS_SERIES, "value": value, "units": "MBBL/D"}
+    row.update(overrides)
+    return row
+
+
+def fetch_transfers(*rows, **kwargs):
+    seen = []
+
+    def get_json(url):
+        seen.append(url)
+        return payload(*rows)
+
+    result = fetch_monthly_crude_transfers(
+        api_key="SECRETKEY123", retrieved_at=SPOT_RETRIEVED, get_json=get_json, **kwargs
+    )
+    return result, seen
+
+
+def test_one_month_of_transfers_is_a_valid_flow_record():
+    result, _ = fetch_transfers(transfer_row(), transfer_row(period="2026-08", value="747"))
+    assert result.rejected == [] and result.open_issues == []
+    first = result.records[0]
+    assert VALIDATOR.is_valid(first)
+    assert first["record_id"] == "ev_PET_M_EPC0_TVP_NUS_MBBLD_M_202609_first_release"
+    assert first["series_id"] == "PET.M_EPC0_TVP_NUS_MBBLD.M"
+    assert first["observation_type"] == "flow"
+    assert first["unit"] == "thousand b/d"
+    assert first["value"] == 846
+    assert first["observation_period"] == {"start": "2026-09-01", "end": "2026-09-30"}
+    assert first["source_url"] == transfers_source_url()
+    assert result.records[1]["observation_period"]["end"] == "2026-08-31"
+
+
+def test_transfers_published_at_is_when_we_first_saw_it():
+    result, _ = fetch_transfers(transfer_row())
+    assert result.records[0]["published_at"] == result.records[0]["retrieved_at"] == "2026-12-06T08:00:00Z"
+
+
+def test_transfers_ask_for_the_monthly_series_newest_first():
+    _, seen = fetch_transfers(transfer_row(), months=3)
+    query = parse_qs(urlsplit(seen[0]).query)
+    assert urlsplit(seen[0]).path == "/v2/petroleum/sum/snd/data/"
+    assert query["frequency"] == ["monthly"]
+    assert query["facets[series][]"] == [TRANSFERS_SERIES]
+    assert query["length"] == ["3"]
+    assert "api_key" not in transfers_source_url()
+
+
+@pytest.mark.parametrize("row, reason", [
+    (transfer_row(period="2026-09-30"), "period is not a YYYY-MM month"),
+    (transfer_row(period="2026-13"), "period is not a YYYY-MM month"),
+    (transfer_row(period="2026-12"), "month is not over at retrieved_at"),
+    (transfer_row(value=""), "missing value"),
+    (transfer_row(units="MBBL"), "unexpected unit: MBBL"),
+    (transfer_row(series="M_EPL2_TVP_NUS_MBBLD"), "series is not"),
+])
+def test_a_bad_transfers_row_is_rejected(row, reason):
+    result, _ = fetch_transfers(row)
+    assert result.records == []
+    assert reason in result.rejected[0]["reason"]
+
+
+def test_a_duplicate_month_is_rejected():
+    result, _ = fetch_transfers(transfer_row(), transfer_row(value="900"))
+    assert [r["value"] for r in result.records] == [846]
+    assert result.rejected[0]["reason"].endswith("duplicate period")
+
+
+def test_no_transfers_rows_is_an_issue():
+    result, _ = fetch_transfers()
+    assert result.open_issues == ["EIA transfers returned no rows"]

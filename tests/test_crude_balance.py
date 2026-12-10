@@ -50,7 +50,7 @@ def test_one_week_of_flows_and_two_weeks_of_stocks():
     assert week["implied_stock_change_kbbl"] == -2247
     # 424555 - 422194
     assert week["reported_stock_change_kbbl"] == 2361
-    # what the five series do not explain (EIA's adjustment, mostly)
+    # what the five series do not explain: the SPR change, EIA transfers and the adjustment
     assert week["unexplained_kbbl"] == 4608
     assert sorted(week["records"]) == sorted(r["record_id"] for r in two_weeks())
 
@@ -136,3 +136,75 @@ def test_spr_stocks_in_a_wrong_unit_are_refused():
     bad = dict(rec("spr_stocks", "2026-12-04", 267072), unit="barrels")
     with pytest.raises(ValueError, match="unit"):
         weekly_crude_balance(two_weeks() + [bad])
+
+
+# EIA's weekly balance (Weekly Petroleum Status Report, Table 1) closes with two
+# lines the API does not carry weekly: "transfers to crude oil supply" and the
+# "adjustment". So the residual including the SPR is exactly those two together.
+# Week ending 2026-11-27, Table 1: adjustment 749, transfers 626 (thousand b/d).
+TRANSFERS = "PET.M_EPC0_TVP_NUS_MBBLD.M"
+
+
+def transfers(month, value, published_at="2026-12-10T18:00:00Z"):
+    year, number = (int(part) for part in month.split("-"))
+    last_day = 30 if number in (4, 6, 9, 11) else 28 if number == 2 else 31
+    return {
+        "record_id": f"ev_PET_M_EPC0_TVP_NUS_MBBLD_M_{month.replace('-', '')}_first_release",
+        "source": "EIA",
+        "series_id": TRANSFERS,
+        "value": value,
+        "unit": "thousand b/d",
+        "observation_period": {"start": f"{month}-01", "end": f"{month}-{last_day:02d}"},
+        "published_at": published_at,
+        "vintage": "first_release",
+    }
+
+
+def week_of_nov_27():
+    return [
+        rec("stocks", "2026-11-20", 418906), rec("stocks", "2026-11-27", 422194),
+        rec("spr_stocks", "2026-11-20", 273465), rec("spr_stocks", "2026-11-27", 270458),
+        rec("production", "2026-11-27", 14088), rec("imports", "2026-11-27", 5704),
+        rec("exports", "2026-11-27", 3722), rec("refinery_inputs", "2026-11-27", 17405),
+    ]
+
+
+def test_the_residual_per_day_is_eias_adjustment_plus_transfers():
+    [week] = weekly_crude_balance(week_of_nov_27())
+    assert week["unexplained_incl_spr_kbbl"] == 9626
+    # 9626 / 7 = 1375.1; Table 1 has adjustment 749 + transfers 626 = 1375
+    assert week["adjustment_plus_transfers_kbd"] == 1375
+
+
+def test_monthly_transfers_give_an_estimate_of_the_adjustment():
+    records = week_of_nov_27() + [transfers("2026-08", 747), transfers("2026-09", 846)]
+    [week] = weekly_crude_balance(records)
+    # the latest month that ended before the week: September
+    assert week["transfers_baseline_month"] == "2026-09"
+    assert week["transfers_baseline_kbd"] == 846
+    # 1375 - 846
+    assert week["adjustment_estimate_kbd"] == 529
+    assert "ev_PET_M_EPC0_TVP_NUS_MBBLD_M_202609_first_release" in week["records"]
+    assert "ev_PET_M_EPC0_TVP_NUS_MBBLD_M_202608_first_release" not in week["records"]
+
+
+def test_a_month_ending_after_the_week_is_not_its_baseline():
+    records = week_of_nov_27() + [transfers("2026-09", 846), transfers("2026-11", 700)]
+    [week] = weekly_crude_balance(records)
+    assert week["transfers_baseline_month"] == "2026-09"
+
+
+def test_without_transfers_or_spr_the_new_figures_are_none():
+    [week] = weekly_crude_balance(week_of_nov_27())
+    assert week["transfers_baseline_kbd"] is None and week["adjustment_estimate_kbd"] is None
+    assert week["transfers_baseline_month"] is None
+    no_spr = [r for r in week_of_nov_27() + [transfers("2026-09", 846)] if "WCSSTUS1" not in r["record_id"]]
+    [week] = weekly_crude_balance(no_spr)
+    assert week["adjustment_plus_transfers_kbd"] is None
+    assert week["transfers_baseline_kbd"] == 846 and week["adjustment_estimate_kbd"] is None
+
+
+def test_transfers_in_a_wrong_unit_are_refused():
+    bad = dict(transfers("2026-09", 846), unit="thousand barrels")
+    with pytest.raises(ValueError, match="unit"):
+        weekly_crude_balance(week_of_nov_27() + [bad])

@@ -60,6 +60,10 @@ CRUDE_BALANCE_SERIES = {
     "PET.WCSSTUS1.W": ("spr_stocks", "thousand barrels"),
 }
 DAYS_PER_WEEK = 7
+# EIA monthly "transfers to crude oil supply" (crude side), thousand b/d. EIA's
+# weekly balance has this line too, but its API does not carry it weekly.
+CRUDE_TRANSFERS_MONTHLY = "PET.M_EPC0_TVP_NUS_MBBLD.M"
+TRANSFERS_UNIT = "thousand b/d"
 
 
 def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
@@ -74,14 +78,35 @@ def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
     When Strategic Petroleum Reserve stocks are there for both weeks, also:
       spr_stock_change_kbbl     SPR stocks minus last week's
       total_stock_change_kbbl   reported (commercial) change plus the SPR change
-      unexplained_incl_spr_kbbl total change minus implied; what is left is
-                                mostly EIA's "adjustment", which it does not
-                                publish weekly through its API
-    Otherwise those three are None. A week with any other piece missing is skipped. When a value was published more
-    than once, the latest published_at wins. Records of other series are ignored.
+      unexplained_incl_spr_kbbl total change minus implied
+      adjustment_plus_transfers_kbd that residual per day, rounded. It equals
+                                the two lines that close EIA's weekly balance
+                                (Table 1), which its API does not carry weekly:
+                                "transfers to crude oil supply" (steady, about
+                                600-850 thousand b/d) plus the "adjustment"
+    Otherwise those four are None. A week with any other piece missing is skipped.
+    From EIA's monthly transfers (published about two months late), when a
+    month ending on or before the week is there:
+      transfers_baseline_month  that latest month, YYYY-MM
+      transfers_baseline_kbd    its transfers, thousand b/d
+      adjustment_estimate_kbd   adjustment_plus_transfers_kbd minus the
+                                baseline: a rough weekly adjustment, since the
+                                week's transfers differ from that month's
+    Otherwise None. When a value was published more than once, the latest
+    published_at wins. Records of other series are ignored.
     """
     latest: dict[tuple[str, str], dict] = {}
+    monthly: dict[str, dict] = {}  # transfers, keyed by the month's last day
     for record in records:
+        if record.get("series_id") == CRUDE_TRANSFERS_MONTHLY:
+            if record.get("unit") != TRANSFERS_UNIT:
+                raise ValueError(
+                    f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {TRANSFERS_UNIT!r}"
+                )
+            end = record["observation_period"]["end"]
+            if end not in monthly or _parse(record["published_at"]) > _parse(monthly[end]["published_at"]):
+                monthly[end] = record
+            continue
         known = CRUDE_BALANCE_SERIES.get(record.get("series_id"))
         if known is None:
             continue
@@ -110,6 +135,16 @@ def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
             total = reported + spr_change
             unexplained_spr = -balance_residual(implied, 0, 0, 0, 0, total)
             needed += spr_keys
+        per_day = None if unexplained_spr is None else round(unexplained_spr / DAYS_PER_WEEK)
+        ids = [latest[key]["record_id"] for key in needed]
+        baseline = baseline_month = estimate = None
+        months = [end for end in monthly if end <= week]
+        if months:
+            chosen = monthly[max(months)]
+            baseline, baseline_month = chosen["value"], max(months)[:7]
+            ids.append(chosen["record_id"])
+            if per_day is not None:
+                estimate = per_day - baseline
         weeks.append({
             "week_ending": week,
             "flow_balance_kbd": flow,
@@ -120,7 +155,11 @@ def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
             "spr_stock_change_kbbl": spr_change,
             "total_stock_change_kbbl": total,
             "unexplained_incl_spr_kbbl": unexplained_spr,
-            "records": [latest[key]["record_id"] for key in needed],
+            "adjustment_plus_transfers_kbd": per_day,
+            "transfers_baseline_month": baseline_month,
+            "transfers_baseline_kbd": baseline,
+            "adjustment_estimate_kbd": estimate,
+            "records": ids,
         })
     return weeks
 
