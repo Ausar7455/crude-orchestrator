@@ -430,3 +430,52 @@ def test_the_weekly_run_lists_the_shortfall_change():
     [calc] = [c for c in _calculations(records, events) if c["code_ref"] == "core.calcs.spr_shortfall_change"]
     assert calc["name"] == "spr_shortfall_change_2026-12-11"
     assert calc["result"]["week_vs_schedule"] == "slower"
+
+
+# Ask Ray, 2026-12-10 (ray_8be3c33595): judge persistence in weeks, but judge a
+# lasting delay against the delivery deadline and the pace needed to catch up.
+
+
+def test_the_combined_figure_gives_the_pace_needed_to_finish_by_the_last_window():
+    records, events = overlapping()
+    combined = spr_combined_pace(records, events)
+    assert combined["last_delivery_end"] == "2026-12-31"
+    assert combined["days_left_to_last_end"] == 27  # 5 to 31 December
+    # 9800 left / 27 days; earlier windows can need more
+    assert combined["required_pace_kbd"] == 363
+
+
+def test_no_required_pace_once_the_last_window_has_closed():
+    records, events = overlapping()
+    later = records + [spr("2027-01-01", 399000)]
+    combined = spr_combined_pace(later, [e for e in events if e["event_id"] != "evt_2026_103"])
+    assert combined["days_left_to_last_end"] == 0
+    assert combined["required_pace_kbd"] is None
+
+
+def test_the_change_gives_the_week_draw_as_a_daily_pace():
+    records, events = a_week_later(407000)
+    change = spr_shortfall_change(records, events)
+    assert change["drawn_pace_kbd"] == 257.1  # 1800 / 7
+    assert change["required_pace_kbd"] == 400  # 8000 left / 20 days (12 to 31 Dec)
+    # the week before cannot be compared, so the count stops at this week
+    assert change["weeks_widening"] == 1
+
+
+def two_weeks_later(level_11, level_18):
+    records, events = overlapping()
+    events = [e for e in events if e["event_id"] != "evt_2026_103"]
+    return records + [spr("2026-12-11", level_11), spr("2026-12-18", level_18)], events
+
+
+def test_weeks_widening_counts_back_while_the_shortfall_grew():
+    change = spr_shortfall_change(*two_weeks_later(407000, 406000))
+    # due 10000 / 31 * 7 in the week to 18 Dec, drawn only 1000
+    assert change["week_vs_schedule"] == "slower"
+    assert change["weeks_widening"] == 2
+
+
+def test_weeks_widening_is_zero_when_the_latest_week_caught_up():
+    change = spr_shortfall_change(*two_weeks_later(407000, 400000))
+    assert change["week_vs_schedule"] == "faster"
+    assert change["weeks_widening"] == 0

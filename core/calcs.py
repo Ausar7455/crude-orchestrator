@@ -578,6 +578,13 @@ def spr_combined_pace(records: Iterable[dict], events: Iterable[dict], week: str
       spr_draw_kbbl            baseline stocks minus latest stocks
       shortfall_kbbl           expected minus drawn (positive: behind schedule)
       remaining_kbbl           their volumes added up, minus the draw
+      last_delivery_end        the latest window end among them
+      days_left_to_last_end    days after the latest week up to that end
+      required_pace_kbd        remaining / days_left_to_last_end: the pace that
+                               finishes them all by the last deadline (None once
+                               it has passed). Releases ending earlier can need
+                               more. Compare it with the pace the reserve is
+                               drawing, not with a capacity: none is in the data.
       records
     None with fewer than two such releases (spr_delivery_pace covers one),
     without a baseline week, or when week has no SPR figure. Exchange returns
@@ -594,8 +601,16 @@ def spr_combined_pace(records: Iterable[dict], events: Iterable[dict], week: str
         "spr_draw_kbbl": raw["draw"],
         "shortfall_kbbl": _tenth(raw["expected"] - raw["draw"]),
         "remaining_kbbl": _tenth(raw["total"] - raw["draw"]),
+        "last_delivery_end": raw["last_delivery_end"],
+        "days_left_to_last_end": raw["days_left"],
+        "required_pace_kbd": _tenth(_required_pace(raw)),
         "records": raw["records"],
     }
+
+
+def _required_pace(raw: dict):
+    """Remaining barrels over the days left to the last window's end, or None."""
+    return (raw["total"] - raw["draw"]) / raw["days_left"] if raw["days_left"] else None
 
 
 def spr_shortfall_change(records: Iterable[dict], events: Iterable[dict]) -> dict | None:
@@ -611,6 +626,13 @@ def spr_shortfall_change(records: Iterable[dict], events: Iterable[dict]) -> dic
                               Positive widens it, negative narrows it.
       week_vs_schedule        slower (widening), faster (narrowing, catch-up)
                               or on_schedule
+      weeks_widening          weeks in a row, up to the latest, that the
+                              shortfall grew; counting stops at a week that did
+                              not, or that cannot be compared. Three or four is a
+                              flag to look into, not proof of a lasting delay.
+      drawn_pace_kbd          drawn_in_week / 7
+      required_pace_kbd       as in spr_combined_pace: the pace that finishes by
+                              the last window's end
       records
     A shortfall that narrows is catch-up; one that keeps widening week after
     week points to a lasting delay. The draw is the whole reserve's change, so
@@ -621,7 +643,46 @@ def spr_shortfall_change(records: Iterable[dict], events: Iterable[dict]) -> dic
     """
     records = list(records)
     events = list(events)
-    now = _combined(records, events, None)
+    pair = _week_pair(records, events, None)
+    if pair is None:
+        return None
+    now, before = pair
+    scheduled = now["expected"] - before["expected"]
+    drawn = now["draw"] - before["draw"]
+    change = _change(now, before)
+    if change > 0:
+        pace = "slower"
+    elif change < 0:
+        pace = "faster"
+    else:
+        pace = "on_schedule"
+    widening = 0
+    while pair is not None and _change(*pair) > 0:
+        widening += 1
+        pair = _week_pair(records, events, pair[1]["latest_spr_week"])
+    return {
+        "event_ids": now["event_ids"],
+        "latest_spr_week": now["latest_spr_week"],
+        "prior_spr_week": before["latest_spr_week"],
+        "shortfall_kbbl": _tenth(now["expected"] - now["draw"]),
+        "prior_shortfall_kbbl": _tenth(before["expected"] - before["draw"]),
+        "scheduled_in_week_kbbl": _tenth(scheduled),
+        "drawn_in_week_kbbl": _tenth(drawn),
+        "change_kbbl": _tenth(change),
+        "week_vs_schedule": pace,
+        "weeks_widening": widening,
+        "drawn_pace_kbd": _tenth(drawn / DAYS_PER_WEEK),
+        "required_pace_kbd": _tenth(_required_pace(now)),
+        "records": now["records"] + [i for i in before["records"] if i not in now["records"]],
+    }
+
+
+def _week_pair(records: list[dict], events: list[dict], week: str | None) -> tuple[dict, dict] | None:
+    """_combined at week (None: the latest) and at the week seven days before.
+
+    None unless both exist and cover the same releases and baseline.
+    """
+    now = _combined(records, events, week)
     if now is None:
         return None
     prior_week = (date.fromisoformat(now["latest_spr_week"]) - timedelta(days=DAYS_PER_WEEK)).isoformat()
@@ -629,27 +690,12 @@ def spr_shortfall_change(records: Iterable[dict], events: Iterable[dict]) -> dic
     if (before is None or before["event_ids"] != now["event_ids"]
             or before["baseline_week"] != now["baseline_week"]):
         return None
-    scheduled = now["expected"] - before["expected"]
-    drawn = now["draw"] - before["draw"]
-    change = scheduled - drawn
-    if change > 0:
-        pace = "slower"
-    elif change < 0:
-        pace = "faster"
-    else:
-        pace = "on_schedule"
-    return {
-        "event_ids": now["event_ids"],
-        "latest_spr_week": now["latest_spr_week"],
-        "prior_spr_week": prior_week,
-        "shortfall_kbbl": _tenth(now["expected"] - now["draw"]),
-        "prior_shortfall_kbbl": _tenth(before["expected"] - before["draw"]),
-        "scheduled_in_week_kbbl": _tenth(scheduled),
-        "drawn_in_week_kbbl": _tenth(drawn),
-        "change_kbbl": _tenth(change),
-        "week_vs_schedule": pace,
-        "records": now["records"] + [i for i in before["records"] if i not in now["records"]],
-    }
+    return now, before
+
+
+def _change(now: dict, before: dict) -> float:
+    """How much the shortfall grew from before to now (scheduled minus drawn)."""
+    return (now["expected"] - before["expected"]) - (now["draw"] - before["draw"])
 
 
 def _combined(records: list[dict], events: Iterable[dict], week: str | None) -> dict | None:
@@ -676,10 +722,13 @@ def _combined(records: list[dict], events: Iterable[dict], week: str | None) -> 
         days = (min(latest_day, end) - start).days + 1
         expected += chosen["value"] / ((end - start).days + 1) * days
         total += chosen["value"]
+    last_end = max(end for _, (_start, end), _ in begun)
     return {
         "event_ids": [event["event_id"] for event, _, _ in begun],
         "baseline_week": baseline,
         "latest_spr_week": latest_week,
+        "last_delivery_end": last_end.isoformat(),
+        "days_left": max(0, (last_end - latest_day).days),
         "expected": expected,
         "draw": stocks[baseline]["value"] - stocks[latest_week]["value"],
         "total": total,

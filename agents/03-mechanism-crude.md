@@ -63,7 +63,14 @@ Rules:
   M1-M2, not one-for-one. spr_shortfall_change_<date> gives the latest week:
   faster than schedule narrows the shortfall (catch-up); slower widens it, and a
   shortfall that keeps widening week after week points to a lasting delay. One
-  week is not a trend.
+  week is not a trend; weeks_widening of three or four is a flag to look into,
+  not proof. Judge a lasting delay against the deadline: compare required_pace_kbd
+  (the pace that finishes by the last window's end) with drawn_pace_kbd. SPR
+  withdrawal capacity and pipeline and terminal limits are not in the data; list
+  them under missing_information when catch-up looks doubtful. Delayed barrels
+  are not lost: they may relieve a later period instead of this one. Commercial
+  stocks alone cannot show missing SPR deliveries; higher runs, stronger exports,
+  lower imports or pipeline changes leave the same pattern.
 - Swing track (2-10 days): forecast fast links (calendar spreads, Brent-WTI,
   cracks, next EIA print versus consensus), not slow inventory effects.
 - Position track (17-120 days): forecast slow links (inventory trend versus the

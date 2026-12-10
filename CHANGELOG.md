@@ -303,3 +303,12 @@
   change the number).
 - agents/03-mechanism-crude.md: read the four-week figures, and read a narrowing
   shortfall as catch-up and one that keeps widening as a lasting delay.
+- core/calcs.py spr_combined_pace: last_delivery_end, days_left_to_last_end and
+  required_pace_kbd (remaining barrels over the days left to the last window's
+  end). spr_shortfall_change: weeks_widening (weeks in a row the shortfall grew),
+  drawn_pace_kbd (the week's draw per day) and required_pace_kbd. With tests.
+- agents/03-mechanism-crude.md: three or four widening weeks are a flag, not
+  proof; judge a lasting delay against the deadline and the pace needed to catch
+  up; capacity limits are missing information; delayed barrels may relieve a
+  later period; stocks alone cannot show missing SPR deliveries. From the Ask
+  Ray answer ray_8be3c33595, 2026-12-10.
