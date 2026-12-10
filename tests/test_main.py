@@ -8,7 +8,10 @@ from store import Store
 from steward.result import StewardResult
 
 NOW = datetime(2026, 12, 6, 16, 0, tzinfo=timezone.utc)
-QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
+QUESTION = (
+    "Will US commercial crude stocks (EIA weekly series PET.WCESTUS1.W, which excludes the SPR) "
+    "draw over the next 2 to 10 days?"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -17,6 +20,12 @@ def no_doe_network(monkeypatch):
     from steward.spr_notices import NoticeResult
 
     monkeypatch.setattr("run.main.default_fetch_spr", lambda **kwargs: NoticeResult())
+
+
+@pytest.fixture(autouse=True)
+def no_futures_network(monkeypatch):
+    """No test here reaches Massive: the default futures fetch returns nothing."""
+    monkeypatch.setattr("run.main.default_fetch_futures", lambda **kwargs: StewardResult())
 
 
 @pytest.fixture(autouse=True)
@@ -609,3 +618,52 @@ def test_a_bad_estimate_is_printed_and_the_run_stops(tmp_path, capsys):
 
     assert run_with_estimates(tmp_path, TWO.replace("figure: api", "figure: rumor")) == 1
     assert "Weekly estimates rejected 2026-12-11 rumor" in capsys.readouterr().err
+
+
+# --- CL futures settlements from Massive ---------------------------------------
+
+def run_with_futures(tmp_path, result, **keys):
+    from run.main import main
+
+    fetch = Fetch(result)
+    code = main(
+        ["--store", str(tmp_path / "research.db"), "--dry-run"],
+        env_path=env_file(tmp_path, EIA_API_KEY="eia-key", **keys),
+        environ={},
+        fetch_eia=Fetch(StewardResult(records=[eia_record()])),
+        fetch_cftc=Fetch(StewardResult(records=[cftc_record()])),
+        spr_notices_path=tmp_path / "no_notices.yaml",
+        fetch_futures=fetch,
+        now=datetime(2026, 12, 10, 23, 0, tzinfo=timezone.utc),
+    )
+    return code, fetch
+
+
+def futures_result():
+    from tests.test_futures_steward import fetch
+
+    return fetch()
+
+
+def test_futures_settlements_are_saved(tmp_path, capsys):
+    code, fetch = run_with_futures(tmp_path, futures_result(), MASSIVE_API_KEY="m-key")
+    assert code == 0
+    assert fetch.calls[0]["api_key"] == "m-key"
+    with Store(tmp_path / "research.db") as store:
+        ids = [r["record_id"] for r in store.evidence()]
+    assert "ev_NYMEX_CL_2027_01_20261209" in ids
+
+
+def test_without_a_massive_key_the_run_goes_on_without_futures(tmp_path, capsys):
+    code, fetch = run_with_futures(tmp_path, futures_result())
+    assert code == 0
+    assert fetch.calls == []
+    assert "MASSIVE_API_KEY is missing" in capsys.readouterr().err
+
+
+def test_a_futures_problem_is_a_warning_not_a_stop(tmp_path, capsys):
+    result = StewardResult(open_issues=["CLH7: HTTP Error 429"], rejected=[{"period": "x", "reason": "bad"}])
+    code, _ = run_with_futures(tmp_path, result, MASSIVE_API_KEY="m-key")
+    assert code == 0
+    err = capsys.readouterr().err
+    assert "Futures: CLH7: HTTP Error 429" in err and "Futures rejected x: bad" in err

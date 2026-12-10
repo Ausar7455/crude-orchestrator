@@ -3,7 +3,7 @@
 `python -m run` reads keys from .env, fetches the last four weeks of the EIA
 weekly crude balance (stocks, production, imports, exports, refinery runs), the
 last ten trading days of WTI and Brent spot prices, and the latest CFTC crude
-positions, the active DOE SPR sale and exchange postings from
+positions, the daily NYMEX CL settlements of the front contracts (Massive), the active DOE SPR sale and exchange postings from
 www.spr.doe.gov, plus any SPR notices the owner typed into
 config/spr_notices.yaml and the weekly API and consensus figures typed into
 store/weekly_estimates.yaml (by `python -m run.enter_estimates`), saves them, and asks the weekly runner for a
@@ -25,6 +25,8 @@ from run.weekly import MODELS, default_client, weekly_run
 from store import Store, StoreError
 from steward.cftc import CftcError, fetch_crude_oil_cot
 from steward.eia import EiaError, fetch_eia_evidence
+from steward.futures import fetch_cl_settlements
+from steward.result import StewardResult
 from steward.spr_notices import load_spr_notices
 from steward.spr_postings import fetch_spr_postings
 from steward.weekly_estimates import load_weekly_estimates
@@ -32,11 +34,15 @@ from steward.weekly_estimates import load_weekly_estimates
 fetch_eia = fetch_eia_evidence
 fetch_cftc = fetch_crude_oil_cot
 default_fetch_spr = fetch_spr_postings
+default_fetch_futures = fetch_cl_settlements
 
 ROOT = Path(__file__).resolve().parents[1]
 # Typed in each week by `python -m run.enter_estimates`; kept out of git like the store.
 ESTIMATES_PATH = ROOT / "store" / "weekly_estimates.yaml"
-QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
+QUESTION = (
+    "Will US commercial crude stocks (EIA weekly series PET.WCESTUS1.W, which excludes the SPR) "
+    "draw over the next 2 to 10 days?"
+)
 
 
 def load_env_file(path: Path | str, environ: dict[str, str]) -> None:
@@ -95,6 +101,7 @@ def main(
     spr_notices_path: Path | str | None = None,
     fetch_spr=None,
     estimates_path: Path | str | None = None,
+    fetch_futures=None,
 ) -> int:
     """Fetch, save, and (unless --dry-run) judge one swing week. Returns a process code."""
     parser = argparse.ArgumentParser(
@@ -125,6 +132,7 @@ def main(
         print("EIA_API_KEY is missing. Add it to .env.", file=sys.stderr)
         return 1
     token = values.get("CFTC_APP_TOKEN", "").strip() or None
+    massive_key = values.get("MASSIVE_API_KEY", "").strip()
 
     try:
         eia = fetch_eia(api_key=api_key, retrieved_at=clock)
@@ -148,8 +156,10 @@ def main(
     spr = (fetch_spr or default_fetch_spr)(retrieved_at=clock)
     for line in spr.warnings:
         print(f"SPR postings: {line}", file=sys.stderr)
+    # Futures problems are warnings too: the EIA run goes on without a curve.
+    futures = _fetch_futures(fetch_futures or default_fetch_futures, massive_key, clock)
     with Store(args.store) as store:
-        saved, already = _save_new(store, [*eia.records, *cftc.records, *spr.records])
+        saved, already = _save_new(store, [*eia.records, *cftc.records, *spr.records, *futures.records])
         problems += _save_notices(store, notices)
         problems += _save_typed(store, estimates.records)
         _save_postings(store, spr.events)
@@ -200,6 +210,19 @@ def main(
             noun = "reply was" if count == 1 else "replies were"
             print(f"{count} rejected model {noun} saved to {rejected_path}")
     return 0
+
+
+def _fetch_futures(fetch, api_key: str, clock: datetime) -> StewardResult:
+    """CL settlements from Massive, with every problem printed as a warning."""
+    if not api_key:
+        print("MASSIVE_API_KEY is missing; futures settlements were skipped. Add it to .env.", file=sys.stderr)
+        return StewardResult()
+    result = fetch(api_key=api_key, retrieved_at=clock)
+    for line in result.open_issues:
+        print(f"Futures: {line}", file=sys.stderr)
+    for row in result.rejected:
+        print(f"Futures rejected {row.get('period')}: {row.get('reason')}", file=sys.stderr)
+    return result
 
 
 def _fetch_problems(source: str, result) -> list[str]:

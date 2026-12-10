@@ -233,6 +233,84 @@ def _difference(a, b):
     return None if a is None or b is None else a - b
 
 
+CL_SERIES_PREFIX = "NYMEX.CL."
+
+
+CURVE_MONTHS = 6
+
+
+def daily_cl_curve(records: Iterable[dict]) -> list[dict]:
+    """WTI futures curve (CL M1 to M6) per day, oldest first, with two spreads.
+
+    M1 is the earliest contract month that settled that day; M2 to M6 are the
+    months after it. An expired contract has no more settlements, so the roll
+    needs no calendar. The curve stops at the first missing month, so a contract
+    that failed to load never lets a later one take its place. A day without both
+    M1 and M2 is skipped.
+
+    Each entry: date; curve, a list of {position, contract, usd_bbl};
+    m1_minus_m2_usd_bbl and m1_minus_m6_usd_bbl (None without M6), rounded to the
+    cent, positive meaning backwardation (prompt barrels dearer than later ones);
+    rolled (True when M1 is a different contract from the previous day's);
+    change_from_prior_m1_m2_usd_bbl and change_from_prior_m1_m6_usd_bbl (None on
+    the first day, across a roll, or when either day lacks the spread); and the
+    record ids. When a settlement was published more than once, the latest
+    published_at wins.
+    """
+    latest: dict[tuple[str, str], dict] = {}
+    for record in records:
+        if not str(record.get("series_id", "")).startswith(CL_SERIES_PREFIX):
+            continue
+        contract = record.get("contract") or {}
+        if contract.get("root") != "CL" or not contract.get("contract_month"):
+            continue
+        if record.get("unit") != SPOT_UNIT:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {SPOT_UNIT!r}")
+        key = (record["observation_period"]["end"], contract["contract_month"])
+        if key not in latest or _parse(record["published_at"]) > _parse(latest[key]["published_at"]):
+            latest[key] = record
+
+    days = []
+    previous = None
+    for day in sorted({day for day, _ in latest}):
+        month = min(m for d, m in latest if d == day)
+        chain = []
+        while (day, month) in latest and len(chain) < CURVE_MONTHS:
+            chain.append(latest[(day, month)])
+            month = _next_month(month)
+        if len(chain) < 2:
+            continue
+        m1_m2 = round(calendar_spread(chain[0]["value"], chain[1]["value"]), 2)
+        m1_m6 = round(calendar_spread(chain[0]["value"], chain[-1]["value"]), 2) if len(chain) == CURVE_MONTHS else None
+        front = chain[0]["contract"]["contract_month"]
+        rolled = previous is not None and previous["front"] != front
+        comparable = previous is not None and not rolled
+        days.append({
+            "date": day,
+            "curve": [
+                {"position": f"M{i}", "contract": r["contract"]["contract_month"], "usd_bbl": r["value"]}
+                for i, r in enumerate(chain, start=1)
+            ],
+            "m1_minus_m2_usd_bbl": m1_m2,
+            "m1_minus_m6_usd_bbl": m1_m6,
+            "rolled": rolled,
+            "change_from_prior_m1_m2_usd_bbl": round(m1_m2 - previous["m1_m2"], 2) if comparable else None,
+            "change_from_prior_m1_m6_usd_bbl": (
+                round(m1_m6 - previous["m1_m6"], 2)
+                if comparable and m1_m6 is not None and previous["m1_m6"] is not None else None
+            ),
+            "records": [r["record_id"] for r in chain],
+        })
+        previous = {"front": front, "m1_m2": m1_m2, "m1_m6": m1_m6}
+    return days
+
+
+def _next_month(month: str) -> str:
+    """The month after: 2026-12 gives 2027-01."""
+    year, number = int(month[:4]), int(month[5:7])
+    return f"{year + number // 12:04d}-{number % 12 + 1:02d}"
+
+
 def brier_score(probabilities: Sequence[float], outcomes: Sequence[int]) -> float:
     """Mean squared error of probability forecasts. 0 = perfect, 0.25 = coin flip."""
     if len(probabilities) != len(outcomes) or not probabilities:

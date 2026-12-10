@@ -21,6 +21,14 @@ p0_free_now:
     fetched_by: steward/spr_postings.py  # allowlist id spr_doe, review security/reviews/spr_doe.md
     fallback: config/spr_notices.yaml, typed in by hand, for notices not posted there (steward/spr_notices.py)
     cost: free
+  massive_futures:
+    what: NYMEX WTI (CL) official daily settlement per contract month; M1-M6 curve with M1-M2 and M1-M6 spreads computed in core/
+    access: Massive (formerly Polygon) Futures Basic, free, personal non-commercial use only;
+            https://api.massive.com/futures/v1/aggs/{ticker}?resolution=1session , key in MASSIVE_API_KEY
+    fetched_by: steward/futures.py  # allowlist id massive_futures, review security/reviews/massive_futures.md
+    cadence: daily; free plan about 8 hours delayed; 5 calls/minute (a run makes 4)
+    published_at: first fetch time
+    cost: free (data must not be shared or redistributed)
   weekly_estimates:
     what: API weekly crude stock change (Tue ~4:30 pm ET) and the consensus for EIA's crude stock change
     access: no free feed (API sells its bulletin through paid vendors; Trading Economics' paid API has both).

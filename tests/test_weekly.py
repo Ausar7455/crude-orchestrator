@@ -696,3 +696,21 @@ def test_agents_receive_the_stock_surprise_computed_in_core(tmp_path):
         assert calc["name"] == "stock_surprise_week_ending_2026-11-13"
         assert calc["result"]["api_minus_consensus_kbbl"] == -600
         assert len(calc["records"]) == 2
+
+
+def test_agents_receive_the_cl_curve_computed_in_core(tmp_path):
+    from tests.test_cl_curve import settle
+
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in (settle("2027-01", "2026-12-03", 82.01), settle("2027-02", "2026-12-03", 81.18)):
+            store.append_evidence(dict(record, source="NYMEX", retrieved_at=record["published_at"],
+                                       observation_type="price", vintage="first_release",
+                                       quality_flags=["ok"]))
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        [calc] = [c for c in user_data(call)["calculations"] if c["code_ref"] == "core.calcs.daily_cl_curve"]
+        assert calc["name"] == "cl_curve_2026-12-03"
+        assert calc["result"]["m1_minus_m2_usd_bbl"] == 0.83
+        assert len(calc["records"]) == 2
