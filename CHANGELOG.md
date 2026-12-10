@@ -335,3 +335,15 @@
   gaining them, so catch-up into today's M1 can weaken M1-M2; net easing is
   catch-up minus inherited stock draws. agents/05-challenger.md: the matching
   rivals. From the Ask Ray answer ray_4570345c50, 2026-12-10.
+- E2a-1, regional history backfill. steward/eia.py fetch_regional_history with
+  tests: every week in a date range of the four Cushing and Gulf Coast series,
+  in one EIA request (at most 5000 rows). Records end in `_backfill` and carry
+  vintage `latest_at_retrieval`, since they are today's EIA values, not first
+  releases; published_at stays the Wednesday 10:30 Eastern after each Friday
+  (weekly values are rarely revised). No schema change.
+- run/backfill.py with tests: `python -m run.backfill --years 10` saves that
+  history and skips any series-week the store already has. No model call.
+- run/weekly.py: history records are no longer sent to the models (core/ and
+  the citation check still use them), and only the latest eight
+  regional_crude_week_ending_<date> entries are listed, so a paid run does not
+  grow with the history.

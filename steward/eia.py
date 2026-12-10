@@ -211,6 +211,83 @@ def fetch_weekly_crude_balance(
     )
 
 
+# --- Regional history (backfill) ------------------------------------------------
+#
+# Years of Cushing and Gulf Coast weekly figures, so core/ can compare this week
+# with the same weeks in past years. These come from today's EIA data, not from
+# what EIA first printed: weekly values are rarely revised, so published_at stays
+# the usual Wednesday 10:30 Eastern after each Friday, and the record says
+# "latest_at_retrieval" as its vintage and ends in "_backfill" so nobody mistakes
+# it for a first release. History records are for core/; the weekly run leaves
+# them out of the evidence it sends to the models.
+
+HISTORY_SERIES = ("W_EPC0_SAX_YCUOK_MBBL", "WCESTP31", "WCEIMP32", "WCRRIP32")
+HISTORY_VINTAGE = "latest_at_retrieval"
+# EIA's API returns at most 5000 rows per request.
+EIA_MAX_ROWS = 5000
+_HISTORY = {code: SERIES[code] for code in HISTORY_SERIES}
+
+
+def history_source_url() -> str:
+    """Public address of the history request. Safe to store on a record."""
+    return _url(api_key=None, length=None, endpoint=BALANCE_ENDPOINT, codes=HISTORY_SERIES)
+
+
+def fetch_regional_history(
+    *,
+    api_key: str,
+    retrieved_at: datetime,
+    start: date,
+    end: date,
+    get_json: Callable[[str], dict] | None = None,
+) -> StewardResult:
+    """Download every week from `start` to `end` of the four regional series.
+
+    One request. A range that could need more than EIA's 5000-row limit is
+    refused (about 24 years); if EIA still reports more rows than it sent,
+    that goes in open_issues.
+    """
+    if not str(api_key).strip():
+        raise EiaError("EIA_API_KEY is missing")
+    if start >= end:
+        raise EiaError("start must be before end")
+    weeks = (end - start).days // 7 + 1
+    if weeks * len(HISTORY_SERIES) > EIA_MAX_ROWS:
+        raise EiaError(f"that range needs more than {EIA_MAX_ROWS} rows, EIA's limit for one request")
+
+    url = _url(
+        api_key=api_key,
+        length=EIA_MAX_ROWS,
+        endpoint=BALANCE_ENDPOINT,
+        codes=HISTORY_SERIES,
+        start=start,
+        end=end,
+    )
+    payload = _read(url, api_key, get_json)
+    result = records_from_payload(
+        payload,
+        retrieved_at=retrieved_at,
+        source_url=history_source_url(),
+        series=_HISTORY,
+    )
+    result.records = [_as_history(record) for record in result.records]
+
+    total = _parse_value((payload.get("response") or {}).get("total")) if isinstance(payload, dict) else None
+    sent = len(_data_rows(payload) or [])
+    if total is not None and total > sent:
+        result.open_issues.append(f"EIA has {total} history rows but sent {sent}; ask for a shorter range")
+    return result
+
+
+def _as_history(record: dict) -> dict:
+    """Relabel a first-release record as history taken from today's EIA data."""
+    history = dict(record)
+    history["record_id"] = record["record_id"].removesuffix("_first_release") + "_backfill"
+    history["vintage"] = HISTORY_VINTAGE
+    _require_valid(history)
+    return history
+
+
 def _read(url: str, api_key: str, get_json: Callable[[str], dict] | None) -> dict:
     """Fetch one URL. Any error message has the key removed."""
     reader = get_json if get_json is not None else _default_get_json
@@ -230,12 +307,18 @@ def _url(
     length: int | None,
     endpoint: str = ENDPOINT,
     codes: tuple[str, ...] = (SERIES_CODE,),
+    start: date | None = None,
+    end: date | None = None,
 ) -> str:
     pairs: list[tuple[str, str]] = [
         ("frequency", "weekly"),
         ("data[0]", "value"),
     ]
     pairs.extend(("facets[series][]", code) for code in codes)
+    if start is not None:
+        pairs.append(("start", start.isoformat()))
+    if end is not None:
+        pairs.append(("end", end.isoformat()))
     if length is not None:
         pairs.extend(
             [

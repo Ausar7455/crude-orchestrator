@@ -790,3 +790,68 @@ def test_the_decision_keeps_the_orchestrators_disagreement_class(tmp_path):
     [final] = [m for m in result.messages if m["payload_type"] == "decision"]
     assert final["payload"]["disagreement_class"] == "mechanism"
     assert all(ENVELOPE.is_valid(message) for message in result.messages)
+
+
+# --- E2a-1: history stays with core/, out of the model calls -------------------
+
+def _regional_weeks(fridays, vintage):
+    from tests.test_regional_crude import week
+
+    out = []
+    for n, friday in enumerate(fridays):
+        for record in week(friday, 25000 + n, 240000 + n, 900 + n, 9800 + n):
+            suffix = "_backfill" if vintage == "latest_at_retrieval" else "_first_release"
+            out.append(dict(record, record_id=record["record_id"] + suffix, source="EIA",
+                            published_at="2026-12-04T15:30:00Z", retrieved_at="2026-12-04T16:00:00Z",
+                            vintage=vintage, quality_flags=["ok"],
+                            observation_type="flow" if record["unit"] == "thousand b/d" else "stock"))
+    return out
+
+
+def _fridays(last, count):
+    from datetime import date, timedelta
+
+    end = date.fromisoformat(last)
+    return [(end - timedelta(days=7 * n)).isoformat() for n in reversed(range(count))]
+
+
+def test_history_records_are_not_sent_to_the_models(tmp_path):
+    fridays = _fridays("2026-12-04", 12)
+    history = _regional_weeks(fridays[:10], "latest_at_retrieval")
+    recent = _regional_weeks(fridays[10:], "first_release")
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in history + recent:
+            store.append_evidence(record)
+        result = weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    recent_ids = {r["record_id"] for r in recent}
+    for call in client.calls:
+        sent = {r["record_id"] for r in user_data(call)["evidence"]}
+        assert sent == recent_ids
+    batch = result.messages[0]
+    assert batch["payload_type"] == "evidence_record_batch"
+    assert {r["record_id"] for r in batch["payload"]["records"]} == recent_ids
+
+
+def test_only_the_latest_eight_regional_weeks_are_listed_for_the_models(tmp_path):
+    fridays = _fridays("2026-12-04", 30)
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(fridays[:-2], "latest_at_retrieval") + _regional_weeks(fridays[-2:], "first_release"):
+            store.append_evidence(record)
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        names = [c["name"] for c in user_data(call)["calculations"] if c["name"].startswith("regional_crude_")]
+        assert names == [f"regional_crude_week_ending_{f}" for f in fridays[-8:]]
+
+
+def test_only_history_at_the_cutoff_counts_as_no_evidence(tmp_path):
+    client = Scripted([])
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(_fridays("2026-11-27", 2), "latest_at_retrieval"):
+            store.append_evidence(record)
+        result = weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+    assert result.decision == "insufficient_evidence"
+    assert client.calls == []
