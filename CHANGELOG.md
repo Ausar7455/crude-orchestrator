@@ -312,3 +312,12 @@
   up; capacity limits are missing information; delayed barrels may relieve a
   later period; stocks alone cannot show missing SPR deliveries. From the Ask
   Ray answer ray_8be3c33595, 2026-12-10.
+- core/calcs.py spr_allocation_scenarios with tests: splits the shared SPR draw
+  between overlapping releases two ways (earliest deadline first; in proportion
+  to the barrels each schedule had due) and gives each release's remaining
+  barrels, required pace to its own deadline, and barrels still owed after its
+  window closed. Listed in the weekly run as spr_allocation_scenarios_<date>.
+- agents/03-mechanism-crude.md: a shared draw shows combined execution, not
+  contract priority; the split is a scenario, not a fact; a closed window with
+  barrels owed is a missed schedule, not cancellation, and stays unresolved
+  without a DOE record. From the Ask Ray answer ray_49e9d5c3fa, 2026-12-10.

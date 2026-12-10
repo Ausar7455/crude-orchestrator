@@ -479,3 +479,65 @@ def test_weeks_widening_is_zero_when_the_latest_week_caught_up():
     change = spr_shortfall_change(*two_weeks_later(407000, 400000))
     assert change["week_vs_schedule"] == "faster"
     assert change["weeks_widening"] == 0
+
+
+# Ask Ray, 2026-12-10 (ray_49e9d5c3fa): a shared draw shows combined execution,
+# not which release was delivered first. Split it only as labelled scenarios,
+# and treat barrels still owed after a window closed as unresolved.
+
+from core.calcs import spr_allocation_scenarios  # noqa: E402
+
+
+def by_event(rows):
+    return {row["event_id"]: row for row in rows}
+
+
+def test_earliest_deadline_first_fills_the_earlier_release_before_the_later():
+    records, events = overlapping()
+    result = spr_allocation_scenarios(records, events)
+    assert result["latest_spr_week"] == "2026-12-04"
+    assert result["spr_draw_kbbl"] == 1200
+    rows = by_event(result["earliest_deadline_first"])
+    # evt_2026_102 ends 8 Dec, so it takes the first 1000 of the 1200 drawn
+    assert rows["evt_2026_102"]["assigned_draw_kbbl"] == 1000
+    assert rows["evt_2026_102"]["remaining_kbbl"] == 0
+    assert rows["evt_2026_101"]["assigned_draw_kbbl"] == 200
+    assert rows["evt_2026_101"]["remaining_kbbl"] == 9800
+    assert rows["evt_2026_101"]["days_left_in_window"] == 27
+    assert rows["evt_2026_101"]["required_pace_kbd"] == 363  # 9800 / 27
+    assert rows["evt_2026_101"]["owed_after_window_kbbl"] is None  # window still open
+
+
+def test_in_proportion_splits_the_draw_by_what_each_schedule_had_due():
+    records, events = overlapping()
+    rows = by_event(spr_allocation_scenarios(records, events)["in_proportion"])
+    # due so far: 10000 / 31 * 4 and 1000 / 10 * 6; 1200 split in that ratio
+    assert rows["evt_2026_101"]["assigned_draw_kbbl"] == 819.1
+    assert rows["evt_2026_102"]["assigned_draw_kbbl"] == 380.9
+    assert rows["evt_2026_101"]["required_pace_kbd"] == 340
+    assert rows["evt_2026_102"]["required_pace_kbd"] == 154.8  # 619.1 / 4 days
+
+
+def test_barrels_owed_after_a_window_closed_are_shown_not_moved_or_dropped():
+    records, events = a_week_later(407000)
+    rows = by_event(spr_allocation_scenarios(records, events)["in_proportion"])
+    late = rows["evt_2026_102"]  # window ended 8 Dec, before the 11 Dec week
+    assert late["window_ended"] is True
+    assert late["days_left_in_window"] == 0
+    assert late["required_pace_kbd"] is None
+    assert late["owed_after_window_kbbl"] == 340.4
+    early = by_event(spr_allocation_scenarios(records, events)["earliest_deadline_first"])
+    assert early["evt_2026_102"]["owed_after_window_kbbl"] == 0
+    assert early["evt_2026_101"]["required_pace_kbd"] == 400  # 8000 / 20 days
+
+
+def test_no_scenarios_without_a_combined_figure():
+    assert spr_allocation_scenarios(stocks() + [volume()], [sale()]) is None
+
+
+def test_the_weekly_run_lists_the_scenarios():
+    from run.weekly import _calculations
+
+    records, events = overlapping()
+    [calc] = [c for c in _calculations(records, events) if c["code_ref"] == "core.calcs.spr_allocation_scenarios"]
+    assert calc["name"] == "spr_allocation_scenarios_2026-12-04"
