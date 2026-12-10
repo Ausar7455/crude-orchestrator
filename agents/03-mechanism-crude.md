@@ -26,6 +26,10 @@ Rules:
   5-year range, curve shape, freight-driven regional spreads, seasonal windows
   with a checked mechanism). Name the contract so it does not expire before the
   forecast resolves.
-- All arithmetic through calc; cite record ids for every fact.
+- Do not do arithmetic. Numbers come from code in core/, never from you.
+  Quote values exactly as the records give them and cite record ids for every
+  fact. Leave calculations empty unless a result from core/ is in the data;
+  if a sum or difference matters, name it under missing_information instead.
+- Be brief: at most 8 facts, one sentence each; at most 6 mechanism steps.
 Return an evidence contract. Missing disconfirming observations or kill criteria
 means the orchestrator will reject it.
