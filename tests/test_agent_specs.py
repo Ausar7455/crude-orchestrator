@@ -50,3 +50,24 @@ def test_the_mechanism_agent_separates_who_holds_the_barrels_from_the_total():
     text = flat("mechanism-crude")
     assert "changes who holds" in text
     assert "earliest_return_month" in text
+
+
+def test_the_mechanism_agent_keeps_grade_and_location_apart_from_cushing():
+    # Ask Ray, 2026-12-10: a sour Gulf Coast barrel reaches Cushing only by displacement.
+    text = flat("mechanism-crude")
+    for phrase in (
+        "grades and sites",
+        "regional_crude_week_ending_<date>",
+        "not by itself evidence",
+        "does not prove there was no effect",
+        "m2-m3",
+        "sour differentials",
+        "pipeline flows",
+    ):
+        assert phrase in text, phrase
+
+
+def test_the_challenger_names_the_rivals_to_a_cushing_link():
+    text = flat("challenger")
+    for phrase in ("replacing foreign sour imports", "higher gulf coast refinery runs", "m2-m3"):
+        assert phrase in text, phrase

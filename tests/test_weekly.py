@@ -616,6 +616,27 @@ def test_agents_receive_the_crude_balance_computed_in_core(tmp_path):
         assert len(calc["records"]) == 6
 
 
+def test_agents_receive_cushing_and_gulf_coast_crude_computed_in_core(tmp_path):
+    from tests.test_regional_crude import week
+
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in week("2026-11-27", 25023, 237861, 737, 9905) + week("2026-12-04", 24491, 243879, 1139, 9858):
+            store.append_evidence(dict(record, source="EIA", published_at="2026-12-04T15:30:00Z",
+                                       retrieved_at="2026-12-04T16:00:00Z", vintage="first_release",
+                                       observation_type="flow" if "MBBL" not in record["series_id"]
+                                       and "P31" not in record["series_id"] else "stock",
+                                       quality_flags=["ok"]))
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    for call in client.calls:
+        calcs = {c["name"]: c for c in user_data(call)["calculations"]}
+        calc = calcs["regional_crude_week_ending_2026-12-04"]
+        assert calc["code_ref"] == "core.calcs.weekly_regional_crude"
+        assert calc["result"]["cushing_change_kbbl"] == -532
+        assert len(calc["records"]) == 8
+
+
 def test_agents_receive_the_balance_with_the_spr_change(tmp_path):
     from tests.test_crude_balance import with_spr
 

@@ -8,7 +8,11 @@ move them, each an average for the week ending that Friday, in thousand
 barrels per day: field production (WCRFPUS2), imports (WCRIMUS2), exports
 (WCREXUS2) and refiner net input of crude, i.e. refinery runs (WCRRIUS2).
 Also the Strategic Petroleum Reserve level (WCSSTUS1, thousand barrels): an SPR
-release adds barrels the flows above do not count.
+release adds barrels the flows above do not count. And four regional series
+that show where SPR barrels go: crude stocks at Cushing, Oklahoma, the WTI
+delivery point (W_EPC0_SAX_YCUOK_MBBL) and on the Gulf Coast, PADD 3
+(WCESTP31), both excluding the SPR, plus PADD 3 commercial crude imports
+(WCEIMP32) and refiner net input of crude (WCRRIP32).
 
 All of these come out in the same Weekly Petroleum Status Report, the following
 Wednesday at 10:30 US Eastern, unless a holiday moves the release.
@@ -49,6 +53,7 @@ class Series:
     observation_type: str
     eia_units: str  # the unit code EIA reports on each row
     unit: str  # the unit written on the evidence record
+    geography: str = "US"
 
 
 SERIES = {
@@ -58,8 +63,15 @@ SERIES = {
     "WCREXUS2": Series("WCREXUS2", "flow", "MBBL/D", "thousand b/d"),
     "WCRRIUS2": Series("WCRRIUS2", "flow", "MBBL/D", "thousand b/d"),
     "WCSSTUS1": Series("WCSSTUS1", "stock", "MBBL", "thousand barrels"),
+    "W_EPC0_SAX_YCUOK_MBBL": Series("W_EPC0_SAX_YCUOK_MBBL", "stock", "MBBL", "thousand barrels", "Cushing, OK"),
+    "WCESTP31": Series("WCESTP31", "stock", "MBBL", "thousand barrels", "PADD 3"),
+    "WCEIMP32": Series("WCEIMP32", "flow", "MBBL/D", "thousand b/d", "PADD 3"),
+    "WCRRIP32": Series("WCRRIP32", "flow", "MBBL/D", "thousand b/d", "PADD 3"),
 }
-BALANCE_SERIES = ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2", "WCSSTUS1")
+BALANCE_SERIES = (
+    "WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2", "WCSSTUS1",
+    "W_EPC0_SAX_YCUOK_MBBL", "WCESTP31", "WCEIMP32", "WCRRIP32",
+)
 _STOCKS_ONLY = {SERIES_CODE: SERIES[SERIES_CODE]}
 _BALANCE = {code: SERIES[code] for code in BALANCE_SERIES}
 
@@ -170,9 +182,9 @@ def fetch_weekly_crude_balance(
     weeks: int = BALANCE_WEEKS,
     published_at_overrides: dict[str, datetime] | None = None,
 ) -> StewardResult:
-    """Download stocks, production, imports, exports, refinery runs and SPR stocks.
+    """Download the weekly balance and the Cushing and Gulf Coast series.
 
-    One request returns all six series. `weeks` is how many weeks to ask for,
+    One request returns every series in BALANCE_SERIES. `weeks` is how many weeks to ask for,
     newest first; the default of eight brings the prior weeks' stock levels, so
     a week-on-week change can be computed in core/, and an SPR level from before
     a recent release's delivery window. Holiday overrides work as in
@@ -313,7 +325,7 @@ def _row_to_record(
         "observation_type": series.observation_type,
         "value": value,
         "unit": series.unit,
-        "geography": "US",
+        "geography": series.geography,
         "observation_period": {"start": period_key, "end": period_key},
         "published_at": _iso_z(published),
         "retrieved_at": _iso_z(retrieved_at),

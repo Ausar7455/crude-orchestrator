@@ -164,6 +164,59 @@ def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
     return weeks
 
 
+# EIA weekly regional crude series: the name each gets and the unit it must carry.
+REGIONAL_CRUDE_SERIES = {
+    "PET.W_EPC0_SAX_YCUOK_MBBL.W": ("cushing_stocks_kbbl", "cushing_change_kbbl", "thousand barrels"),
+    "PET.WCESTP31.W": ("padd3_stocks_kbbl", "padd3_change_kbbl", "thousand barrels"),
+    "PET.WCEIMP32.W": ("padd3_imports_kbd", "padd3_imports_change_kbd", "thousand b/d"),
+    "PET.WCRRIP32.W": ("padd3_refinery_input_kbd", "padd3_refinery_input_change_kbd", "thousand b/d"),
+}
+
+
+def weekly_regional_crude(records: Iterable[dict]) -> list[dict]:
+    """Cushing and Gulf Coast (PADD 3) crude, one entry per week, oldest first.
+
+    For each week with all four series:
+      cushing_stocks_kbbl, padd3_stocks_kbbl     crude stocks excluding the SPR
+      padd3_imports_kbd                          commercial crude imports
+      padd3_refinery_input_kbd                   refiner net input of crude
+    and, for each, a week-on-week change (the *_change_* keys): this week minus
+    the week seven days before, or None when that week is missing.
+    These line up where SPR barrels can go; they do not say which way they went.
+    When a value was published more than once, the latest published_at wins.
+    Records of other series are ignored; a wrong unit raises ValueError.
+    """
+    latest: dict[tuple[str, str], dict] = {}
+    for record in records:
+        known = REGIONAL_CRUDE_SERIES.get(record.get("series_id"))
+        if known is None:
+            continue
+        if record.get("unit") != known[2]:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {known[2]!r}")
+        key = (record["series_id"], record["observation_period"]["end"])
+        if key not in latest or _parse(record["published_at"]) > _parse(latest[key]["published_at"]):
+            latest[key] = record
+
+    rows = []
+    for week in sorted({end for _, end in latest}):
+        if any((series, week) not in latest for series in REGIONAL_CRUDE_SERIES):
+            continue
+        prior = (date.fromisoformat(week) - timedelta(days=DAYS_PER_WEEK)).isoformat()
+        row: dict = {"week_ending": week}
+        ids = []
+        for series, (level, change, _) in REGIONAL_CRUDE_SERIES.items():
+            now = latest[(series, week)]
+            before = latest.get((series, prior))
+            row[level] = now["value"]
+            row[change] = _difference(now["value"], before["value"]) if before else None
+            ids.append(now["record_id"])
+            if before:
+                ids.append(before["record_id"])
+        row["records"] = ids
+        rows.append(row)
+    return rows
+
+
 # EIA daily spot price series for the Brent-WTI spread.
 BRENT_SPOT = "PET.RBRTE.D"
 WTI_SPOT = "PET.RWTC.D"
@@ -279,7 +332,7 @@ CURVE_MONTHS = 6
 
 
 def daily_cl_curve(records: Iterable[dict]) -> list[dict]:
-    """WTI futures curve (CL M1 to M6) per day, oldest first, with two spreads.
+    """WTI futures curve (CL M1 to M6) per day, oldest first, with three spreads.
 
     M1 is the earliest contract month that settled that day; M2 to M6 are the
     months after it. An expired contract has no more settlements, so the roll
@@ -288,11 +341,14 @@ def daily_cl_curve(records: Iterable[dict]) -> list[dict]:
     M1 and M2 is skipped.
 
     Each entry: date; curve, a list of {position, contract, usd_bbl};
-    m1_minus_m2_usd_bbl and m1_minus_m6_usd_bbl (None without M6), rounded to the
-    cent, positive meaning backwardation (prompt barrels dearer than later ones);
+    m1_minus_m2_usd_bbl, m2_minus_m3_usd_bbl (None without M3) and
+    m1_minus_m6_usd_bbl (None without M6), rounded to the cent, positive meaning
+    backwardation (prompt barrels dearer than later ones). M2-M3 checks whether a
+    move in M1-M2 is only the front month (an expiry distortion, say);
     rolled (True when M1 is a different contract from the previous day's);
-    change_from_prior_m1_m2_usd_bbl and change_from_prior_m1_m6_usd_bbl (None on
-    the first day, across a roll, or when either day lacks the spread); and the
+    change_from_prior_m1_m2_usd_bbl, change_from_prior_m2_m3_usd_bbl and
+    change_from_prior_m1_m6_usd_bbl (None on the first day, across a roll, or
+    when either day lacks the spread); and the
     record ids. When a settlement was published more than once, the latest
     published_at wins.
     """
@@ -320,6 +376,7 @@ def daily_cl_curve(records: Iterable[dict]) -> list[dict]:
         if len(chain) < 2:
             continue
         m1_m2 = round(calendar_spread(chain[0]["value"], chain[1]["value"]), 2)
+        m2_m3 = round(calendar_spread(chain[1]["value"], chain[2]["value"]), 2) if len(chain) >= 3 else None
         m1_m6 = round(calendar_spread(chain[0]["value"], chain[-1]["value"]), 2) if len(chain) == CURVE_MONTHS else None
         front = chain[0]["contract"]["contract_month"]
         rolled = previous is not None and previous["front"] != front
@@ -331,16 +388,21 @@ def daily_cl_curve(records: Iterable[dict]) -> list[dict]:
                 for i, r in enumerate(chain, start=1)
             ],
             "m1_minus_m2_usd_bbl": m1_m2,
+            "m2_minus_m3_usd_bbl": m2_m3,
             "m1_minus_m6_usd_bbl": m1_m6,
             "rolled": rolled,
             "change_from_prior_m1_m2_usd_bbl": round(m1_m2 - previous["m1_m2"], 2) if comparable else None,
+            "change_from_prior_m2_m3_usd_bbl": (
+                round(m2_m3 - previous["m2_m3"], 2)
+                if comparable and m2_m3 is not None and previous["m2_m3"] is not None else None
+            ),
             "change_from_prior_m1_m6_usd_bbl": (
                 round(m1_m6 - previous["m1_m6"], 2)
                 if comparable and m1_m6 is not None and previous["m1_m6"] is not None else None
             ),
             "records": [r["record_id"] for r in chain],
         })
-        previous = {"front": front, "m1_m2": m1_m2, "m1_m6": m1_m6}
+        previous = {"front": front, "m1_m2": m1_m2, "m2_m3": m2_m3, "m1_m6": m1_m6}
     return days
 
 
@@ -366,6 +428,8 @@ def spr_delivery_pace(records: Iterable[dict], events: Iterable[dict]) -> list[d
                                   from the event's spr_terms (release_type from
                                   the volume series when there are none): an
                                   exchange or loan comes back in those months
+      grades, sites               crude streams (sweet, sour) and SPR sites the
+                                  release offered, from spr_terms; None when unread
       volume_kbbl                 the latest-published DOE volume among the
                                   event's sources (award or typed-in notice)
       delivery_start, delivery_end, window_days (both ends counted)
@@ -446,6 +510,8 @@ def spr_delivery_pace(records: Iterable[dict], events: Iterable[dict]) -> list[d
             "authority": terms.get("authority", "unknown"),
             "earliest_return_month": terms.get("earliest_return_month"),
             "latest_return_month": terms.get("latest_return_month"),
+            "grades": terms.get("grades"),
+            "sites": terms.get("sites"),
             "volume_kbbl": amount,
             "delivery_start": start.isoformat(),
             "delivery_end": end.isoformat(),

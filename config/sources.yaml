@@ -9,7 +9,9 @@ p0_free_now:
     # EIA's NYMEX futures series (PET.RCLC1.D-RCLC4.D) ended on 2024-04-05. No free curve here.
     fetched_now: [PET.WCESTUS1.W stocks, PET.WCRFPUS2.W production, PET.WCRIMUS2.W imports,
                   PET.WCREXUS2.W exports, PET.WCRRIUS2.W refinery crude input,
-                  PET.WCSSTUS1.W SPR stocks]  # steward/eia.py, route petroleum/sum/sndw
+                  PET.WCSSTUS1.W SPR stocks, PET.W_EPC0_SAX_YCUOK_MBBL.W Cushing stocks,
+                  PET.WCESTP31.W PADD 3 stocks, PET.WCEIMP32.W PADD 3 imports,
+                  PET.WCRRIP32.W PADD 3 refinery crude input]  # steward/eia.py, route petroleum/sum/sndw
     fetched_now_daily: [PET.RWTC.D WTI Cushing spot, PET.RBRTE.D Brent spot]  # route petroleum/pri/spt; published_at = first fetch
     fetched_now_monthly: [PET.M_EPC0_TVP_NUS_MBBLD.M transfers to crude oil supply]  # route petroleum/sum/snd; published_at = first fetch
     # EIA's weekly balance closes with 'transfers to crude oil supply' and the crude 'adjustment'. Neither is in

@@ -17,7 +17,9 @@ for an SPR release also the disruption that triggered the release (it moves
 prices the other way), barrels being exported instead of stocked, refinery
 outages, a release the market already expected, and concurrent OPEC+ news;
 backwardation alone weakly explains late SPR pickups, since it rewards taking
-barrels early),
+barrels early; a sour release replacing foreign sour imports or feeding higher
+Gulf Coast refinery runs instead of reaching Cushing; an M1-M2 move that M2-M3
+does not share, such as an expiry distortion),
 shared-source dependencies, reversed causality, missing common drivers, ignored
 publication lags or contract mechanics, and horizon mismatches.
 Return the three weaknesses that matter most and the observation that would settle

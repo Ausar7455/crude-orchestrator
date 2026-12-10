@@ -319,6 +319,8 @@ def test_an_exchange_event_carries_its_terms():
         "authority": "unknown",
         "earliest_return_month": "2028-10",
         "latest_return_month": "2029-12",
+        "grades": ["sour"],
+        "sites": ["Big Hill", "Bryan Mound"],
     }
 
 
@@ -345,5 +347,62 @@ def test_a_sale_has_no_return_months_and_no_warning_about_them():
         "authority": "unknown",
         "earliest_return_month": None,
         "latest_return_month": None,
+        "grades": ["sour"],
+        "sites": ["Big Hill", "Bryan Mound"],
     }
     assert not any("return periods" in w for w in result.warnings)
+
+
+# --- Grade and site: which crude stream leaves which SPR site -------------------
+#
+# Ask Ray, 2026-12-10: a sour barrel on the Gulf Coast is not a light-sweet barrel
+# at Cushing, so the agents need the grade and the site of every release.
+
+def test_grades_and_sites_come_from_the_b1_rows():
+    from steward.spr_postings import grades_and_sites
+
+    # "Bryan  Mound" with two spaces, as pypdf reads it, is still Bryan Mound.
+    assert grades_and_sites(RETURN_TABLES) == (["sour"], ["Big Hill", "Bryan Mound"])
+
+
+def test_a_release_with_both_streams_lists_both_grades():
+    from steward.spr_postings import grades_and_sites
+
+    text = """B.1 INTRODUCTION
+West Hackberry Sweet 2,000,000 Jan-27 West Hackberry 3,000,000 9.0%
+Bayou Choctaw Sour 1,000,000 Feb-27 Bayou Choctaw 3,000,000 9.0%
+B.2 DESCRIPTION
+"""
+    assert grades_and_sites(text) == (["sour", "sweet"], ["Bayou Choctaw", "West Hackberry"])
+
+
+def test_rows_outside_b1_and_prose_naming_a_site_do_not_count():
+    from steward.spr_postings import grades_and_sites
+
+    # The B.1 prose names both sites but no row says which stream goes where.
+    prose = RETURN_TABLES.split("RP1")[0] + "B.2 DESCRIPTION\nWest Hackberry Sweet 1,000,000 Jan-27\n"
+    assert grades_and_sites(prose) is None
+    assert grades_and_sites("no sections at all") is None
+
+
+def test_a_grade_that_cannot_be_read_is_a_warning_not_a_guess():
+    fake = Fake()
+    fake.pdfs["Request for Proposal.pdf"] = RETURN_TABLES.replace("Sour", "Medium")
+    result, _ = fetch(fake)
+    [event] = result.events
+    assert event["spr_terms"]["grades"] is None
+    assert event["spr_terms"]["sites"] is None
+    assert "grade and site could not be read" in " ".join(result.warnings)
+
+
+def test_the_event_schema_takes_grades_and_sites_and_refuses_others():
+    result, _ = fetch()
+    [event] = result.events
+    assert valid("event.schema.json", event)
+    bad_grade = {**event, "spr_terms": {**event["spr_terms"], "grades": ["medium"]}}
+    bad_site = {**event, "spr_terms": {**event["spr_terms"], "sites": ["Cushing"]}}
+    assert not valid("event.schema.json", bad_grade)
+    assert not valid("event.schema.json", bad_site)
+    # Terms written before grades and sites existed are still valid.
+    older = {**event, "spr_terms": {k: v for k, v in event["spr_terms"].items() if k not in ("grades", "sites")}}
+    assert valid("event.schema.json", older)

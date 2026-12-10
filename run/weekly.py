@@ -32,6 +32,7 @@ from core.calcs import (
     spr_delivery_pace,
     spr_scheduled_week,
     weekly_crude_balance,
+    weekly_regional_crude,
     weekly_stock_surprise,
 )
 from core.gates import citation_problems, decision_without_gap, has_expectations_gap
@@ -537,6 +538,13 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "name": f"crude_balance_week_ending_{week['week_ending']}",
             "code_ref": "core.calcs.weekly_crude_balance",
             "result": result,
+            "records": week["records"],
+        })
+    for week in weekly_regional_crude(records):
+        out.append({
+            "name": f"regional_crude_week_ending_{week['week_ending']}",
+            "code_ref": "core.calcs.weekly_regional_crude",
+            "result": {key: value for key, value in week.items() if key != "records"},
             "records": week["records"],
         })
     for day in daily_brent_wti_spread(records):
