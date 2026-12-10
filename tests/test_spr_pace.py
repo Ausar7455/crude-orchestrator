@@ -1,0 +1,328 @@
+"""Tests for core.calcs.spr_delivery_pace. Written before the code.
+
+The sale is made up: 10 million barrels delivered over December 2026 (31 days).
+The SPR stock levels are EIA-style weekly figures in thousand barrels.
+"""
+import pytest
+
+from core.calcs import spr_delivery_pace
+
+
+def spr(week, value, published_at=None):
+    return {
+        "record_id": f"ev_PET_WCSSTUS1_W_{week.replace('-', '')}",
+        "source": "EIA",
+        "series_id": "PET.WCSSTUS1.W",
+        "value": value,
+        "unit": "thousand barrels",
+        "observation_period": {"start": week, "end": week},
+        "published_at": published_at or f"{week}T15:30:00Z",
+    }
+
+
+def volume(record_id="ev_DOE_SPR_2026_101", kbbl=10000, published_at="2026-11-15T20:00:00Z",
+           series_id="DOE.SPR.SALE"):
+    return {
+        "record_id": record_id,
+        "source": "DOE",
+        "series_id": series_id,
+        "observation_type": "quantity",
+        "value": kbbl,
+        "unit": "thousand barrels",
+        "observation_period": {"start": "2026-12-01", "end": "2026-12-31"},
+        "published_at": published_at,
+    }
+
+
+def sale(event_id="evt_2026_101", window="2026-12-01 to 2026-12-31", status="effective", sources=None):
+    return {
+        "event_id": event_id,
+        "title": "DOE emergency sale of 10 million barrels",
+        "instrument": "spr_release",
+        "status": status,
+        "expected_lags": {"delivery_window": window},
+        "primary_sources": sources or ["ev_DOE_SPR_2026_101"],
+    }
+
+
+def stocks():
+    return [spr("2026-11-20", 410900), spr("2026-11-27", 410000), spr("2026-12-04", 408800)]
+
+
+def test_pace_shortfall_and_what_is_left_four_days_into_the_window():
+    [row] = spr_delivery_pace(stocks() + [volume()], [sale()])
+    assert row["event_id"] == "evt_2026_101"
+    assert row["volume_kbbl"] == 10000
+    assert (row["delivery_start"], row["delivery_end"]) == ("2026-12-01", "2026-12-31")
+    assert row["window_days"] == 31
+    # 10000 / 31
+    assert row["expected_pace_kbd"] == 322.6
+    assert row["latest_spr_week"] == "2026-12-04"
+    assert row["phase"] == "in_window"
+    # 1 to 4 December
+    assert row["days_elapsed"] == 4
+    # 10000 * 4 / 31
+    assert row["expected_delivered_kbbl"] == 1290.3
+    # the last week ending before 1 December
+    assert row["baseline_week"] == "2026-11-27"
+    # 410000 - 408800: barrels that left the SPR
+    assert row["spr_draw_kbbl"] == 1200
+    # 1200 / 4
+    assert row["observed_pace_kbd"] == 300.0
+    # 1290.3 - 1200: positive means behind the schedule
+    assert row["shortfall_kbbl"] == 90.3
+    # 10000 - 1200
+    assert row["remaining_kbbl"] == 8800
+    # 5 to 31 December
+    assert row["days_left_in_window"] == 27
+    # 8800 / 27
+    assert row["required_pace_kbd"] == 325.9
+    # 8800 / 300
+    assert row["days_to_finish_at_observed_pace"] == 29.3
+    assert row["overlapping_events"] == []
+    assert sorted(row["records"]) == sorted([
+        "ev_DOE_SPR_2026_101", "ev_PET_WCSSTUS1_W_20261127", "ev_PET_WCSSTUS1_W_20261204",
+    ])
+
+
+def test_before_the_window_opens_nothing_is_expected_or_observed():
+    early = [spr("2026-11-20", 410900), spr("2026-11-27", 410000)]
+    [row] = spr_delivery_pace(early + [volume()], [sale()])
+    assert row["phase"] == "not_started"
+    assert row["expected_pace_kbd"] == 322.6
+    assert row["days_elapsed"] == 0
+    assert row["expected_delivered_kbbl"] == 0
+    for key in ("baseline_week", "spr_draw_kbbl", "observed_pace_kbd", "shortfall_kbbl",
+                "required_pace_kbd", "days_to_finish_at_observed_pace"):
+        assert row[key] is None
+    assert row["remaining_kbbl"] == 10000
+    assert row["days_left_in_window"] == 31
+
+
+def test_after_the_window_closes_the_whole_volume_was_due():
+    window = "2026-11-21 to 2026-11-30"
+    records = [spr("2026-11-20", 410900), spr("2026-12-04", 401500), volume(kbbl=10000)]
+    [row] = spr_delivery_pace(records, [sale(window=window)])
+    assert row["phase"] == "window_ended"
+    assert row["window_days"] == 10
+    assert row["days_elapsed"] == 10
+    assert row["expected_delivered_kbbl"] == 10000
+    assert row["baseline_week"] == "2026-11-20"
+    assert row["spr_draw_kbbl"] == 9400
+    assert row["shortfall_kbbl"] == 600
+    assert row["remaining_kbbl"] == 600
+    assert row["days_left_in_window"] == 0
+    # no days left, so no pace can finish it inside the window
+    assert row["required_pace_kbd"] is None
+    # 600 / (9400 / 10)
+    assert row["days_to_finish_at_observed_pace"] == 0.6
+
+
+def test_without_a_week_before_the_window_the_draw_is_unknown():
+    records = [spr("2026-12-04", 408800), volume()]
+    [row] = spr_delivery_pace(records, [sale()])
+    assert row["phase"] == "in_window"
+    assert row["expected_delivered_kbbl"] == 1290.3
+    assert row["baseline_week"] is None
+    assert row["spr_draw_kbbl"] is None
+    assert row["shortfall_kbbl"] is None
+    assert row["remaining_kbbl"] is None
+    assert row["required_pace_kbd"] is None
+    assert row["records"] == ["ev_DOE_SPR_2026_101"]
+
+
+def test_stocks_that_rose_give_no_finish_time():
+    records = [spr("2026-11-27", 410000), spr("2026-12-04", 410300), volume()]
+    [row] = spr_delivery_pace(records, [sale()])
+    assert row["spr_draw_kbbl"] == -300
+    assert row["observed_pace_kbd"] == -75.0
+    assert row["remaining_kbbl"] == 10300
+    assert row["days_to_finish_at_observed_pace"] is None
+
+
+def test_the_latest_award_published_is_the_volume():
+    first = volume("ev_DOE_SPR_2026_101_award_20261115", 8000, "2026-11-15T20:00:00Z", "DOE.SPR.EXCHANGE.AWARDED")
+    later = volume("ev_DOE_SPR_2026_101_award_20261120", 9000, "2026-11-20T20:00:00Z", "DOE.SPR.EXCHANGE.AWARDED")
+    posting = dict(volume("ev_DOE_SPR_2026_101_posting", 0), observation_type="document",
+                   value="SPR exchange", unit="posting")
+    event = sale(sources=[posting["record_id"], first["record_id"], later["record_id"]])
+    [row] = spr_delivery_pace(stocks() + [posting, first, later], [event])
+    assert row["volume_kbbl"] == 9000
+    assert later["record_id"] in row["records"]
+    assert first["record_id"] not in row["records"]
+
+
+def test_the_latest_published_spr_level_wins():
+    revised = spr("2026-12-04", 408500, published_at="2026-12-10T15:30:00Z")
+    [row] = spr_delivery_pace(stocks() + [revised, volume()], [sale()])
+    assert row["spr_draw_kbbl"] == 1500
+
+
+@pytest.mark.parametrize("status", ["proposed", "revoked"])
+def test_proposed_and_revoked_releases_are_left_out(status):
+    assert spr_delivery_pace(stocks() + [volume()], [sale(status=status)]) == []
+
+
+def test_unknown_window_or_volume_is_left_out():
+    assert spr_delivery_pace(stocks() + [volume()], [sale(window="unknown")]) == []
+    assert spr_delivery_pace(stocks(), [sale()]) == []
+
+
+def test_without_spr_stocks_there_is_nothing_to_compare():
+    assert spr_delivery_pace([volume()], [sale()]) == []
+
+
+def test_other_instruments_are_ignored():
+    other = dict(sale(), instrument="sanction")
+    assert spr_delivery_pace(stocks() + [volume()], [other]) == []
+
+
+def test_releases_with_overlapping_windows_name_each_other():
+    second_volume = volume("ev_DOE_SPR_2026_102", 5000)
+    second = sale("evt_2026_102", window="2026-12-15 to 2027-01-15", sources=["ev_DOE_SPR_2026_102"])
+    third_volume = volume("ev_DOE_SPR_2026_103", 5000)
+    third = sale("evt_2027_103", window="2027-02-01 to 2027-02-28", sources=["ev_DOE_SPR_2026_103"])
+    rows = spr_delivery_pace(stocks() + [volume(), second_volume, third_volume], [sale(), second, third])
+    by_id = {row["event_id"]: row for row in rows}
+    assert by_id["evt_2026_101"]["overlapping_events"] == ["evt_2026_102"]
+    assert by_id["evt_2026_102"]["overlapping_events"] == ["evt_2026_101"]
+    assert by_id["evt_2027_103"]["overlapping_events"] == []
+
+
+def test_an_spr_level_in_another_unit_is_refused():
+    wrong = dict(spr("2026-12-04", 408.8), unit="million barrels")
+    with pytest.raises(ValueError):
+        spr_delivery_pace([spr("2026-11-27", 410000), wrong, volume()], [sale()])
+
+
+# spr_scheduled_week: barrels due out of the reserve in the next EIA week.
+
+from core.calcs import spr_scheduled_week  # noqa: E402
+
+
+def test_the_next_eia_week_gets_seven_days_of_an_even_schedule():
+    week = spr_scheduled_week(spr_delivery_pace(stocks() + [volume()], [sale()]))
+    assert week["week_ending"] == "2026-12-11"
+    assert week["based_on_spr_week"] == "2026-12-04"
+    [one] = week["by_event"]
+    assert one["event_id"] == "evt_2026_101"
+    # 5 to 11 December
+    assert one["days_in_week"] == 7
+    # 10000 * 7 / 31
+    assert one["scheduled_kbbl"] == 2258.1
+    # at the pace needed to finish on time: 8800 / 27 * 7
+    assert one["catch_up_kbbl"] == 2281.5
+    assert week["scheduled_kbbl"] == 2258.1
+    assert week["catch_up_kbbl"] == 2281.5
+    assert sorted(week["records"]) == sorted([
+        "ev_DOE_SPR_2026_101", "ev_PET_WCSSTUS1_W_20261127", "ev_PET_WCSSTUS1_W_20261204",
+    ])
+
+
+def test_releases_are_added_and_a_window_ending_mid_week_counts_its_own_days():
+    short_volume = volume("ev_DOE_SPR_2026_102", 1000)
+    short = sale("evt_2026_102", window="2026-11-29 to 2026-12-08", sources=["ev_DOE_SPR_2026_102"])
+    later_volume = volume("ev_DOE_SPR_2026_103", 5000)
+    later = sale("evt_2026_103", window="2026-12-15 to 2027-01-15", sources=["ev_DOE_SPR_2026_103"])
+    rows = spr_delivery_pace(stocks() + [volume(), short_volume, later_volume], [sale(), short, later])
+    week = spr_scheduled_week(rows)
+    by_id = {row["event_id"]: row for row in week["by_event"]}
+    # the release that starts after the week is not due yet
+    assert set(by_id) == {"evt_2026_101", "evt_2026_102"}
+    # 5 to 8 December of a 10-day window
+    assert by_id["evt_2026_102"]["days_in_week"] == 4
+    assert by_id["evt_2026_102"]["scheduled_kbbl"] == 400
+    # 2258.06 + 400
+    assert week["scheduled_kbbl"] == 2658.1
+    # the reserve's draw is shared by both, so no catch-up figure for either
+    assert by_id["evt_2026_101"]["catch_up_kbbl"] is None
+    assert by_id["evt_2026_102"]["catch_up_kbbl"] is None
+    assert week["catch_up_kbbl"] is None
+
+
+def test_catch_up_total_is_none_when_any_release_lacks_it():
+    records = [spr("2026-12-04", 408800), volume()]
+    week = spr_scheduled_week(spr_delivery_pace(records, [sale()]))
+    assert week["scheduled_kbbl"] == 2258.1
+    assert week["by_event"][0]["catch_up_kbbl"] is None
+    assert week["catch_up_kbbl"] is None
+
+
+def test_no_release_due_in_the_week_gives_none():
+    ended = sale(window="2026-11-21 to 2026-11-30")
+    assert spr_scheduled_week(spr_delivery_pace(stocks() + [volume()], [ended])) is None
+    assert spr_scheduled_week([]) is None
+
+
+# Overlapping releases share one reserve draw, so they are compared together.
+
+from core.calcs import spr_combined_pace  # noqa: E402
+
+
+def overlapping():
+    short_volume = volume("ev_DOE_SPR_2026_102", 1000)
+    short = sale("evt_2026_102", window="2026-11-29 to 2026-12-08", sources=["ev_DOE_SPR_2026_102"])
+    later_volume = volume("ev_DOE_SPR_2026_103", 5000)
+    later = sale("evt_2026_103", window="2026-12-15 to 2027-01-15", sources=["ev_DOE_SPR_2026_103"])
+    return stocks() + [volume(), short_volume, later_volume], [sale(), short, later]
+
+
+def test_an_overlapping_release_gets_no_shortfall_of_its_own():
+    records, events = overlapping()
+    by_id = {row["event_id"]: row for row in spr_delivery_pace(records, events)}
+    row = by_id["evt_2026_101"]
+    # its own schedule is still there
+    assert row["expected_delivered_kbbl"] == 1290.3
+    # the whole reserve's draw, shared with evt_2026_102
+    assert row["spr_draw_kbbl"] == 1200
+    for key in ("observed_pace_kbd", "shortfall_kbbl", "remaining_kbbl",
+                "required_pace_kbd", "days_to_finish_at_observed_pace"):
+        assert row[key] is None, key
+
+
+def test_overlapping_releases_are_compared_with_the_draw_together():
+    records, events = overlapping()
+    combined = spr_combined_pace(records, events)
+    # the release that has not started is not counted
+    assert combined["event_ids"] == ["evt_2026_101", "evt_2026_102"]
+    # the last week before the earliest window opens (29 November)
+    assert combined["baseline_week"] == "2026-11-27"
+    assert combined["latest_spr_week"] == "2026-12-04"
+    # 10000 / 31 * 4 days (1 to 4 Dec) plus 1000 / 10 * 6 days (29 Nov to 4 Dec)
+    assert combined["expected_delivered_kbbl"] == 1890.3
+    assert combined["spr_draw_kbbl"] == 1200
+    # 1890.3 - 1200: positive means behind the schedules
+    assert combined["shortfall_kbbl"] == 690.3
+    # 10000 + 1000 - 1200
+    assert combined["remaining_kbbl"] == 9800
+    assert sorted(combined["records"]) == sorted([
+        "ev_DOE_SPR_2026_101", "ev_DOE_SPR_2026_102",
+        "ev_PET_WCSSTUS1_W_20261127", "ev_PET_WCSSTUS1_W_20261204",
+    ])
+
+
+def test_a_single_release_needs_no_combined_figure():
+    assert spr_combined_pace(stocks() + [volume()], [sale()]) is None
+
+
+def test_no_combined_figure_without_a_week_before_the_windows():
+    records, events = overlapping()
+    later_only = [r for r in records if r.get("series_id") != "PET.WCSSTUS1.W"] + [spr("2026-12-04", 408800)]
+    assert spr_combined_pace(later_only, events) is None
+
+
+def test_a_release_not_yet_started_still_owes_its_whole_volume_when_it_overlaps():
+    records, events = overlapping()
+    by_id = {row["event_id"]: row for row in spr_delivery_pace(records, events)}
+    assert by_id["evt_2026_103"]["phase"] == "not_started"
+    assert by_id["evt_2026_103"]["remaining_kbbl"] == 5000
+
+
+def test_the_weekly_run_lists_the_combined_figure():
+    from run.weekly import _calculations
+
+    records, events = overlapping()
+    [calc] = [c for c in _calculations(records, events) if c["code_ref"] == "core.calcs.spr_combined_pace"]
+    assert calc["name"] == "spr_combined_pace_2026-12-04"
+    assert calc["result"]["shortfall_kbbl"] == 690.3
+    assert len(calc["records"]) == 4

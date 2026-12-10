@@ -350,6 +350,280 @@ def _next_month(month: str) -> str:
     return f"{year + number // 12:04d}-{number % 12 + 1:02d}"
 
 
+SPR_STOCKS = "PET.WCSSTUS1.W"
+SPR_VOLUME_PREFIX = "DOE.SPR."
+# A proposed release has no awarded volume yet; a revoked one delivers nothing.
+SPR_PACE_SKIPPED = ("proposed", "revoked")
+
+
+def spr_delivery_pace(records: Iterable[dict], events: Iterable[dict]) -> list[dict]:
+    """How fast each SPR release is leaving the reserve against its schedule.
+
+    For each spr_release event (not proposed or revoked) with a delivery window
+    and a volume, compares an even delivery over the window with EIA's weekly
+    SPR stocks (PET.WCSSTUS1.W). One entry per event, in event_id order:
+      volume_kbbl                 the latest-published DOE volume among the
+                                  event's sources (award or typed-in notice)
+      delivery_start, delivery_end, window_days (both ends counted)
+      expected_pace_kbd           volume / window_days
+      latest_spr_week             the latest EIA SPR week
+      phase                       not_started, in_window or window_ended
+      days_elapsed                window days up to latest_spr_week
+      expected_delivered_kbbl     expected_pace times days_elapsed
+      baseline_week               the last SPR week ending before the window
+      spr_draw_kbbl               baseline stocks minus latest stocks (positive:
+                                  barrels left the reserve)
+      observed_pace_kbd           spr_draw / days_elapsed
+      shortfall_kbbl              expected minus drawn (positive: behind schedule)
+      remaining_kbbl              volume minus drawn
+      days_left_in_window         window days after latest_spr_week
+      required_pace_kbd           remaining / days left (None when none are left)
+      days_to_finish_at_observed_pace  remaining / observed pace (None unless
+                                  the reserve is falling)
+      overlapping_events          other releases whose windows overlap this one
+    The draw is the whole reserve's change: overlapping releases, exchange
+    returns and purchases all move it. So for a release that overlaps another,
+    observed pace, shortfall, remaining, required pace and days to finish are
+    None; spr_combined_pace compares the releases together. Without a baseline week (or before the window opens)
+    the draw and what depends on it are None. Kbd and kbbl figures that are not
+    whole are rounded to 0.1. When a value was published more than once, the
+    latest published_at wins. Pass records and events already cut to the same
+    as_of (point_in_time, events_as_of).
+    """
+    records = list(records)
+    stocks = _spr_stocks(records)
+    if not stocks:
+        return []
+    latest_week = max(stocks)
+    latest_day = date.fromisoformat(latest_week)
+    releases = _spr_releases(records, events)
+
+    rows = []
+    for event, (start, end), chosen in releases:
+        overlaps = sorted(
+            other["event_id"] for other, (s, e), _ in releases
+            if other["event_id"] != event["event_id"] and s <= end and start <= e
+        )
+        amount = chosen["value"]
+        window_days = (end - start).days + 1
+        pace = amount / window_days
+        elapsed = max(0, (min(latest_day, end) - start).days + 1)
+        if latest_day < start:
+            phase = "not_started"
+        elif latest_day < end:
+            phase = "in_window"
+        else:
+            phase = "window_ended"
+        days_left = window_days - elapsed
+        ids = [chosen["record_id"]]
+
+        before = [week for week in stocks if date.fromisoformat(week) < start]
+        baseline = max(before) if before and elapsed else None
+        draw = observed = shortfall = required = finish = None
+        remaining = amount if elapsed == 0 else None
+        if baseline is not None:
+            draw = stocks[baseline]["value"] - stocks[latest_week]["value"]
+            ids += [stocks[baseline]["record_id"], stocks[latest_week]["record_id"]]
+        if baseline is not None and not overlaps:
+            observed = draw / elapsed
+            shortfall = pace * elapsed - draw
+            remaining = amount - draw
+            required = remaining / days_left if days_left else None
+            finish = remaining / observed if observed > 0 else None
+        elif overlaps and elapsed:
+            remaining = None
+
+        rows.append({
+            "event_id": event["event_id"],
+            "title": event.get("title"),
+            "status": event.get("status"),
+            "volume_kbbl": amount,
+            "delivery_start": start.isoformat(),
+            "delivery_end": end.isoformat(),
+            "window_days": window_days,
+            "expected_pace_kbd": _tenth(pace),
+            "latest_spr_week": latest_week,
+            "phase": phase,
+            "days_elapsed": elapsed,
+            "expected_delivered_kbbl": _tenth(pace * elapsed),
+            "baseline_week": baseline,
+            "spr_draw_kbbl": draw,
+            "observed_pace_kbd": _tenth(observed),
+            "shortfall_kbbl": _tenth(shortfall),
+            "remaining_kbbl": _tenth(remaining),
+            "days_left_in_window": days_left,
+            "required_pace_kbd": _tenth(required),
+            "days_to_finish_at_observed_pace": _tenth(finish),
+            "overlapping_events": overlaps,
+            "records": ids,
+        })
+    return rows
+
+
+def spr_combined_pace(records: Iterable[dict], events: Iterable[dict]) -> dict | None:
+    """All SPR releases under way, compared together with the reserve's draw.
+
+    Overlapping releases share one draw, so only their sum can be checked. Takes
+    the releases spr_delivery_pace would show whose window has begun by the
+    latest SPR week. baseline_week is the last SPR week ending before the
+    earliest of those windows. Returns:
+      event_ids, baseline_week, latest_spr_week
+      expected_delivered_kbbl  each release's even pace times its window days
+                               up to the latest week, added up
+      spr_draw_kbbl            baseline stocks minus latest stocks
+      shortfall_kbbl           expected minus drawn (positive: behind schedule)
+      remaining_kbbl           their volumes added up, minus the draw
+      records
+    None with fewer than two such releases (spr_delivery_pace covers one) or
+    without a baseline week. Exchange returns and purchases also move the
+    draw. Rounded to 0.1.
+    """
+    records = list(records)
+    stocks = _spr_stocks(records)
+    if not stocks:
+        return None
+    latest_week = max(stocks)
+    latest_day = date.fromisoformat(latest_week)
+    begun = [item for item in _spr_releases(records, events) if item[1][0] <= latest_day]
+    if len(begun) < 2:
+        return None
+    earliest = min(start for _, (start, _end), _ in begun)
+    before = [week for week in stocks if date.fromisoformat(week) < earliest]
+    if not before:
+        return None
+    baseline = max(before)
+    expected = total = 0
+    for _, (start, end), chosen in begun:
+        days = (min(latest_day, end) - start).days + 1
+        expected += chosen["value"] / ((end - start).days + 1) * days
+        total += chosen["value"]
+    draw = stocks[baseline]["value"] - stocks[latest_week]["value"]
+    return {
+        "event_ids": [event["event_id"] for event, _, _ in begun],
+        "baseline_week": baseline,
+        "latest_spr_week": latest_week,
+        "expected_delivered_kbbl": _tenth(expected),
+        "spr_draw_kbbl": draw,
+        "shortfall_kbbl": _tenth(expected - draw),
+        "remaining_kbbl": _tenth(total - draw),
+        "records": [chosen["record_id"] for _, _, chosen in begun]
+        + [stocks[baseline]["record_id"], stocks[latest_week]["record_id"]],
+    }
+
+
+def _spr_stocks(records: list[dict]) -> dict[str, dict]:
+    """EIA weekly SPR stock records by week ending; the latest published wins."""
+    stocks: dict[str, dict] = {}
+    for record in records:
+        if record.get("series_id") != SPR_STOCKS:
+            continue
+        if record.get("unit") != STOCK_UNIT:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {STOCK_UNIT!r}")
+        week = record["observation_period"]["end"]
+        if week not in stocks or _parse(record["published_at"]) > _parse(stocks[week]["published_at"]):
+            stocks[week] = record
+    return stocks
+
+
+def _spr_releases(records: list[dict], events: Iterable[dict]) -> list[tuple[dict, tuple[date, date], dict]]:
+    """(event, (start, end), volume record) for each SPR release with both, by event_id.
+
+    Leaves out proposed and revoked releases. The volume is the latest-published
+    DOE quantity in thousand barrels among the event's sources.
+    """
+    by_id: dict[str, dict] = {}
+    for record in records:
+        by_id.setdefault(record.get("record_id"), record)
+    releases = []
+    for event in events:
+        if event.get("instrument") != "spr_release" or event.get("status") in SPR_PACE_SKIPPED:
+            continue
+        window = _delivery_window(event)
+        volumes = [
+            by_id[source] for source in event.get("primary_sources", [])
+            if source in by_id
+            and str(by_id[source].get("series_id", "")).startswith(SPR_VOLUME_PREFIX)
+            and by_id[source].get("observation_type") == "quantity"
+            and by_id[source].get("unit") == STOCK_UNIT
+        ]
+        if window is None or not volumes:
+            continue
+        chosen = max(volumes, key=lambda r: _parse(r["published_at"]))
+        releases.append((event, window, chosen))
+    return sorted(releases, key=lambda item: item[0]["event_id"])
+
+
+def spr_scheduled_week(pace_rows: Sequence[dict]) -> dict | None:
+    """Barrels the SPR releases are due to deliver in the next EIA week.
+
+    Takes the rows of spr_delivery_pace. The next EIA week is the seven days
+    after their latest_spr_week. For each release with window days in that week:
+      days_in_week     window days inside the week
+      scheduled_kbbl   volume / window_days for each of those days (even delivery)
+      catch_up_kbbl    remaining / days_left_in_window for each of those days:
+                       the pace needed to finish on time. None when that pace is
+                       unknown or the release overlaps another, since the
+                       reserve's draw is then shared.
+    Totals: scheduled_kbbl, and catch_up_kbbl (None if any release lacks one).
+    Delivered barrels may go to commercial stocks (PET.WCESTUS1.W), to refinery
+    runs or to exports; this is what leaves the reserve, not what lands in stocks.
+    Barrels still owed after a window closed are not counted. None when no
+    release is due in the week. Rounded to 0.1.
+    """
+    if not pace_rows:
+        return None
+    based_on = date.fromisoformat(pace_rows[0]["latest_spr_week"])
+    first, last = based_on + timedelta(days=1), based_on + timedelta(days=DAYS_PER_WEEK)
+    by_event, ids = [], []
+    for row in pace_rows:
+        start, end = date.fromisoformat(row["delivery_start"]), date.fromisoformat(row["delivery_end"])
+        days = (min(end, last) - max(start, first)).days + 1
+        if days <= 0:
+            continue
+        catch_up = None
+        if row["required_pace_kbd"] is not None and not row["overlapping_events"]:
+            catch_up = row["remaining_kbbl"] / row["days_left_in_window"] * days
+        by_event.append({
+            "event_id": row["event_id"],
+            "days_in_week": days,
+            "scheduled_kbbl": row["volume_kbbl"] / row["window_days"] * days,
+            "catch_up_kbbl": catch_up,
+        })
+        ids += [i for i in row["records"] if i not in ids]
+    if not by_event:
+        return None
+    catch_ups = [item["catch_up_kbbl"] for item in by_event]
+    return {
+        "week_ending": last.isoformat(),
+        "based_on_spr_week": based_on.isoformat(),
+        "scheduled_kbbl": _tenth(sum(item["scheduled_kbbl"] for item in by_event)),
+        "catch_up_kbbl": None if None in catch_ups else _tenth(sum(catch_ups)),
+        "by_event": [
+            {**item, "scheduled_kbbl": _tenth(item["scheduled_kbbl"]), "catch_up_kbbl": _tenth(item["catch_up_kbbl"])}
+            for item in by_event
+        ],
+        "records": ids,
+    }
+
+
+def _delivery_window(event: dict) -> tuple[date, date] | None:
+    """(start, end) from expected_lags.delivery_window "YYYY-MM-DD to YYYY-MM-DD", or None."""
+    text = (event.get("expected_lags") or {}).get("delivery_window")
+    parts = text.split(" to ") if isinstance(text, str) else []
+    try:
+        start, end = (date.fromisoformat(part.strip()) for part in parts)
+    except ValueError:
+        return None
+    return (start, end) if start <= end else None
+
+
+def _tenth(value):
+    """Round to 0.1, keeping whole numbers and None as they are."""
+    if value is None or float(value).is_integer():
+        return value
+    return round(value, 1)
+
+
 def brier_score(probabilities: Sequence[float], outcomes: Sequence[int]) -> float:
     """Mean squared error of probability forecasts. 0 = perfect, 0.25 = coin flip."""
     if len(probabilities) != len(outcomes) or not probabilities:

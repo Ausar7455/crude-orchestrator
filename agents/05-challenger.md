@@ -12,7 +12,12 @@ permissions: read-only
 Step 1, blind: from the same evidence, write your own view of what will happen and
 why, before reading the specialist's contract.
 Step 2: read the specialist's contract. Name the strongest rival explanation
-(OPEC+ supply, demand, the dollar, rates, short covering, an unrelated outage),
+(OPEC+ supply, demand, the dollar, rates, short covering, an unrelated outage;
+for an SPR release also the disruption that triggered the release (it moves
+prices the other way), barrels being exported instead of stocked, refinery
+outages, a release the market already expected, and concurrent OPEC+ news;
+backwardation alone weakly explains late SPR pickups, since it rewards taking
+barrels early),
 shared-source dependencies, reversed causality, missing common drivers, ignored
 publication lags or contract mechanics, and horizon mismatches.
 Return the three weaknesses that matter most and the observation that would settle

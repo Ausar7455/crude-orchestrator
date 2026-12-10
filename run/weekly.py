@@ -28,6 +28,9 @@ from core.calcs import (
     daily_brent_wti_spread,
     daily_cl_curve,
     events_as_of,
+    spr_combined_pace,
+    spr_delivery_pace,
+    spr_scheduled_week,
     weekly_crude_balance,
     weekly_stock_surprise,
 )
@@ -240,7 +243,7 @@ def _research(*, add, client, store, records, events, question, track, as_of, is
         "as_of": _iso_z(as_of),
         "evidence": records,
         "events": events,
-        "calculations": _calculations(records),
+        "calculations": _calculations(records, events),
     }
 
     def refuse(spec: AgentSpec, errors: list[str], reply, *, gate_1: str) -> tuple[str, None]:
@@ -521,7 +524,7 @@ def _ask(client, spec: AgentSpec, payload: dict):
         return AgentReplyError(f"{spec.name} call failed: {exc}")
 
 
-def _calculations(records: list[dict]) -> list[dict]:
+def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
     """Numbers computed by core/ for the agents to quote, never to recompute."""
     out = []
     for week in weekly_crude_balance(records):
@@ -550,6 +553,30 @@ def _calculations(records: list[dict]) -> list[dict]:
         out.append({
             "name": f"stock_surprise_week_ending_{week['week_ending']}",
             "code_ref": "core.calcs.weekly_stock_surprise",
+            "result": {key: value for key, value in week.items() if key != "records"},
+            "records": week["records"],
+        })
+    pace = spr_delivery_pace(records, events)
+    for row in pace:
+        out.append({
+            "name": f"spr_pace_{row['event_id']}",
+            "code_ref": "core.calcs.spr_delivery_pace",
+            "result": {key: value for key, value in row.items() if key != "records"},
+            "records": row["records"],
+        })
+    combined = spr_combined_pace(records, events)
+    if combined is not None:
+        out.append({
+            "name": f"spr_combined_pace_{combined['latest_spr_week']}",
+            "code_ref": "core.calcs.spr_combined_pace",
+            "result": {key: value for key, value in combined.items() if key != "records"},
+            "records": combined["records"],
+        })
+    week = spr_scheduled_week(pace)
+    if week is not None:
+        out.append({
+            "name": f"spr_scheduled_week_ending_{week['week_ending']}",
+            "code_ref": "core.calcs.spr_scheduled_week",
             "result": {key: value for key, value in week.items() if key != "records"},
             "records": week["records"],
         })

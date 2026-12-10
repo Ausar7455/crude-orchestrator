@@ -424,9 +424,11 @@ def test_balance_asks_for_every_series_and_enough_rows_for_the_weeks():
     assert "api_key" not in balance_source_url()
 
 
-def test_balance_defaults_to_four_weeks_so_the_prior_stock_levels_come_too():
+def test_balance_defaults_to_eight_weeks_so_spr_releases_have_a_baseline_week():
+    # Eight weeks reach back before a release whose window opened up to about
+    # seven weeks ago, so core.calcs.spr_delivery_pace can measure the draw.
     _, seen = fetch_balance(balance_rows())
-    assert parse_qs(urlsplit(seen[0]).query)["length"] == [str(4 * len(BALANCE_SERIES))]
+    assert parse_qs(urlsplit(seen[0]).query)["length"] == [str(8 * len(BALANCE_SERIES))]
 
 
 def test_two_weeks_of_the_same_series_are_two_records():
