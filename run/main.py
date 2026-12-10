@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.cost import estimate_run_cost_usd
+from run.ask_ray import add_questions, format_block, questions_from_run
 from run.weekly import MODELS, default_client, weekly_run
 from store import Store, StoreError
 from steward.cftc import CftcError, fetch_crude_oil_cot
@@ -209,6 +210,12 @@ def main(
             count = result.rejected_replies
             noun = "reply was" if count == 1 else "replies were"
             print(f"{count} rejected model {noun} saved to {rejected_path}")
+        # Cause-and-effect questions for the owner to put to the Ask Ray chatbot.
+        raised = questions_from_run(result.messages, question=args.question)
+        added = add_questions(Path(args.store).parent / "ask_ray.yaml", raised, asked_at=clock, run_id=result.run_id)
+        if added:
+            print()
+            print(format_block(added))
     return 0
 
 

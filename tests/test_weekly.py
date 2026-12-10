@@ -714,3 +714,15 @@ def test_agents_receive_the_cl_curve_computed_in_core(tmp_path):
         assert calc["name"] == "cl_curve_2026-12-03"
         assert calc["result"]["m1_minus_m2_usd_bbl"] == 0.83
         assert len(calc["records"]) == 2
+
+
+def test_the_decision_keeps_the_orchestrators_disagreement_class(tmp_path):
+    # run/ask_ray.py raises a question for the owner from this class.
+    replies = happy_replies()
+    body = json.loads(replies[-1])
+    body["disagreement_class"] = "mechanism"
+    replies[-1] = json.dumps(body)
+    result, _ = run(tmp_path, Scripted(replies))
+    [final] = [m for m in result.messages if m["payload_type"] == "decision"]
+    assert final["payload"]["disagreement_class"] == "mechanism"
+    assert all(ENVELOPE.is_valid(message) for message in result.messages)
