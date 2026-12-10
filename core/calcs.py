@@ -362,6 +362,10 @@ def spr_delivery_pace(records: Iterable[dict], events: Iterable[dict]) -> list[d
     For each spr_release event (not proposed or revoked) with a delivery window
     and a volume, compares an even delivery over the window with EIA's weekly
     SPR stocks (PET.WCSSTUS1.W). One entry per event, in event_id order:
+      release_type, authority, earliest_return_month, latest_return_month
+                                  from the event's spr_terms (release_type from
+                                  the volume series when there are none): an
+                                  exchange or loan comes back in those months
       volume_kbbl                 the latest-published DOE volume among the
                                   event's sources (award or typed-in notice)
       delivery_start, delivery_end, window_days (both ends counted)
@@ -433,10 +437,15 @@ def spr_delivery_pace(records: Iterable[dict], events: Iterable[dict]) -> list[d
         elif overlaps and elapsed:
             remaining = None
 
+        terms = event.get("spr_terms") or {}
         rows.append({
             "event_id": event["event_id"],
             "title": event.get("title"),
             "status": event.get("status"),
+            "release_type": terms.get("release_type") or _release_type(chosen["series_id"]),
+            "authority": terms.get("authority", "unknown"),
+            "earliest_return_month": terms.get("earliest_return_month"),
+            "latest_return_month": terms.get("latest_return_month"),
             "volume_kbbl": amount,
             "delivery_start": start.isoformat(),
             "delivery_end": end.isoformat(),
@@ -604,6 +613,12 @@ def spr_scheduled_week(pace_rows: Sequence[dict]) -> dict | None:
         ],
         "records": ids,
     }
+
+
+def _release_type(series_id: str) -> str:
+    """sale, exchange or loan from a DOE volume series such as DOE.SPR.EXCHANGE.AWARDED."""
+    kind = series_id[len(SPR_VOLUME_PREFIX):].split(".")[0].lower()
+    return kind if kind in ("sale", "exchange", "loan") else "unknown"
 
 
 def _delivery_window(event: dict) -> tuple[date, date] | None:

@@ -31,3 +31,22 @@ def test_the_challenger_names_spr_rivals():
     for phrase in ("triggered the release", "exported", "refinery outages", "already expected",
                    "backwardation alone"):
         assert phrase in text, phrase
+
+
+def test_the_expectations_agent_knows_what_each_spr_release_type_prices_in():
+    text = flat("expectations")
+    for phrase in (
+        "mandated sale",
+        "emergency drawdown",
+        "exchange",
+        "returns",
+        "information, physical-flow and inventory effects",
+        "compared with what was expected",
+    ):
+        assert phrase in text, phrase
+
+
+def test_the_mechanism_agent_separates_who_holds_the_barrels_from_the_total():
+    text = flat("mechanism-crude")
+    assert "changes who holds" in text
+    assert "earliest_return_month" in text

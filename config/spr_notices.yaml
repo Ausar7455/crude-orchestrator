@@ -7,6 +7,11 @@
 # Rules:
 # - Copy only from an official DOE page (https on energy.gov or spr.doe.gov).
 # - action: sale, exchange or loan. volume_kbbl: thousand barrels.
+# - authority (optional): congressional_mandate, emergency or other; left out
+#   it is unknown. A mandated sale is known years ahead, so markets have
+#   usually priced it; an emergency one is news.
+# - return_start, return_end (optional, exchange or loan only): the months the
+#   barrels come back, like 2027-04.
 # - history: dated statuses, oldest first, each time with a timezone (Z = UTC).
 #   The first entry is the announcement; agents see an entry only after its time.
 #   Statuses: proposed, enacted, effective, enforced, amended, suspended, revoked.
@@ -19,6 +24,7 @@
 #  - event_id: evt_2026_101
 #    title: DOE emergency sale of 10 million barrels
 #    action: sale
+#    authority: emergency
 #    volume_kbbl: 10000
 #    delivery_start: 2026-12-01
 #    delivery_end: 2026-12-31

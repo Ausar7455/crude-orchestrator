@@ -13,6 +13,7 @@ Nothing here touches the network. The file is data, never instructions.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -24,6 +25,9 @@ from jsonschema import Draft202012Validator, FormatChecker
 ACTIONS = ("sale", "exchange", "loan")
 OFFICIAL_HOSTS = ("www.energy.gov", "energy.gov", "www.spr.doe.gov", "spr.doe.gov")
 STATUSES = ("proposed", "enacted", "effective", "enforced", "amended", "suspended", "revoked")
+# Why DOE released the oil. A mandated sale is known years ahead; an emergency one is not.
+AUTHORITIES = ("congressional_mandate", "emergency", "other", "unknown")
+_MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 _CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 
@@ -114,6 +118,7 @@ def _build(notice: object, retrieved_at: datetime) -> tuple[dict, dict]:
     if parts.hostname not in OFFICIAL_HOSTS:
         raise _Bad("source_url must be on energy.gov or spr.doe.gov")
 
+    terms = _terms(notice, action)
     history = _history(notice.get("history"))
     record_id = "ev_DOE_SPR_" + event_id[len("evt_"):]
     announced = _iso_z(history[0][0])
@@ -148,6 +153,7 @@ def _build(notice: object, retrieved_at: datetime) -> tuple[dict, dict]:
         "disruption_type": "none",
         "expected_lags": {"delivery_window": f"{start.isoformat()} to {end.isoformat()}"},
         "primary_sources": [record_id],
+        "spr_terms": terms,
         "history": [
             {"at": _iso_z(at), "status": status, "source_record": record_id} for at, status in history
         ],
@@ -157,6 +163,27 @@ def _build(notice: object, retrieved_at: datetime) -> tuple[dict, dict]:
         if errors:
             raise _Bad(f"built {kind} failed its schema: {errors[0].message}")
     return record, event
+
+
+def _terms(notice: dict, action: str) -> dict:
+    """The release type, the authority and, for an exchange or loan, the return months."""
+    authority = notice.get("authority", "unknown")
+    if authority not in AUTHORITIES:
+        raise _Bad(f"authority must be one of {', '.join(AUTHORITIES)} (got {authority!r})")
+    start, end = notice.get("return_start"), notice.get("return_end")
+    if (start is not None or end is not None) and action == "sale":
+        raise _Bad("return_start and return_end are for only an exchange or loan")
+    for name, value in (("return_start", start), ("return_end", end)):
+        if value is not None and not (isinstance(value, str) and _MONTH.fullmatch(value)):
+            raise _Bad(f"{name} must be a month like 2027-04")
+    if start is not None and end is not None and end < start:
+        raise _Bad("return_end is before return_start")
+    return {
+        "release_type": action,
+        "authority": authority,
+        "earliest_return_month": start,
+        "latest_return_month": end,
+    }
 
 
 def _history(raw: object) -> list[tuple[datetime, str]]:

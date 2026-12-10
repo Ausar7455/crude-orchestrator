@@ -20,6 +20,18 @@
     "expected_lags": {"type": "object", "additionalProperties": {"type": "string"}},
     "primary_sources": {"type": "array", "items": {"type": "string", "description": "evidence record ids"}},
     "unresolved_questions": {"type": "array", "items": {"type": "string"}},
+    "spr_terms": {
+      "type": "object",
+      "description": "For instrument spr_release: what kind of release, why, and when an exchange or loan comes back",
+      "required": ["release_type", "authority", "earliest_return_month", "latest_return_month"],
+      "additionalProperties": false,
+      "properties": {
+        "release_type": {"enum": ["sale", "exchange", "loan"]},
+        "authority": {"enum": ["congressional_mandate", "emergency", "other", "unknown"]},
+        "earliest_return_month": {"type": ["string", "null"], "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
+        "latest_return_month": {"type": ["string", "null"], "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"}
+      }
+    },
     "history": {
       "type": "array",
       "description": "Append-only status changes",

@@ -32,6 +32,9 @@ Rules:
   to land in commercial stocks, replace imports or exports, or feed refinery
   runs, and count them once. Crude and products can respond differently when
   refining is the constraint. A release also shrinks the emergency buffer.
+  Moving barrels from the SPR to commercial tanks changes who holds them, not
+  total US crude stocks (total_stock_change_kbbl in the crude balance). For an
+  exchange, earliest_return_month is when returns can start pulling barrels back.
 - An SPR shortfall is measured against an even pace over the award window, not
   a firm lifting schedule. Say whether barrels look delayed or lost: catch-up
   inside the window reverses the tightness. Check refinery runs and imports:
