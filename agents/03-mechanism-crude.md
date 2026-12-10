@@ -81,6 +81,19 @@ Rules:
   barrels can tighten the prompt market even if they arrive later; repeated
   misses make that later supply less certain. Outbound deliveries are separate
   from the return of exchange barrels to the reserve.
+- SPR barrels and the curve: spr_delivery_months_<date> places the barrels still
+  scheduled in their delivery months and says where each month sits on the CL
+  curve (M1, M2, ..., or expired). The front month is not necessarily the period
+  that holds missed deliveries; tie an M1-M2 argument to the months involved.
+  Spreads can price an expected miss before any announcement: the trigger is a
+  change in expected deliverable availability, not the announcement date. No
+  single signal shows a miss is priced in. Read several together: M1-M2
+  strengthening as evidence of the miss builds; the move matching the missing
+  months; with catch-up expected in M2, M1-M2 firming while M2-M3 is less firm;
+  a confirming announcement adding little. Wider backwardation alone is not
+  proof, and an unchanged spread may mean anticipated, little Cushing effect, or
+  an offset. With weekly stocks and two spreads, say "consistent with partial
+  anticipation", never "fully priced in".
 - Swing track (2-10 days): forecast fast links (calendar spreads, Brent-WTI,
   cracks, next EIA print versus consensus), not slow inventory effects.
 - Position track (17-120 days): forecast slow links (inventory trend versus the

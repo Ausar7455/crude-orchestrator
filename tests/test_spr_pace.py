@@ -541,3 +541,65 @@ def test_the_weekly_run_lists_the_scenarios():
     records, events = overlapping()
     [calc] = [c for c in _calculations(records, events) if c["code_ref"] == "core.calcs.spr_allocation_scenarios"]
     assert calc["name"] == "spr_allocation_scenarios_2026-12-04"
+
+
+# Ask Ray, 2026-12-10 (ray_2918db9d9b): map delivery dates to the actual
+# contract months; the futures front month is not necessarily the period that
+# holds the missed physical deliveries.
+
+from core.calcs import spr_delivery_months  # noqa: E402
+
+
+def curve_day(day="2026-12-09", months=("2027-01", "2027-02")):
+    return {
+        "date": day,
+        "curve": [{"position": f"M{i}", "contract": m, "usd_bbl": 80.0} for i, m in enumerate(months, 1)],
+        "records": [f"ev_NYMEX_CL_{m.replace('-', '_')}_{day.replace('-', '')}" for m in months],
+    }
+
+
+def test_barrels_still_scheduled_are_placed_in_their_delivery_months():
+    records, events = overlapping()
+    result = spr_delivery_months(spr_delivery_pace(records, events), [curve_day()])
+    assert result["based_on_spr_week"] == "2026-12-04"
+    assert result["curve_date"] == "2026-12-09"
+    dec, jan = result["months"]
+    assert dec["month"] == "2026-12"
+    # from 5 Dec: 10000 / 31 * 27 days + 1000 / 10 * 4 days + 5000 / 32 * 17 days
+    assert dec["scheduled_kbbl"] == 11765.9
+    # its contract expired before the curve date: no futures month holds it
+    assert dec["curve_position"] == "expired"
+    assert jan["month"] == "2027-01"
+    assert jan["scheduled_kbbl"] == 2343.8  # 5000 / 32 * 15 days
+    assert jan["curve_position"] == "M1"
+    assert [e["event_id"] for e in jan["by_event"]] == ["evt_2026_103"]
+    assert "ev_NYMEX_CL_2027_01_20261209" in result["records"]
+
+
+def test_a_month_past_the_curve_has_no_position():
+    records, events = overlapping()
+    result = spr_delivery_months(spr_delivery_pace(records, events), [curve_day(months=("2026-12",))])
+    dec, jan = result["months"]
+    assert dec["curve_position"] == "M1"
+    assert jan["curve_position"] is None
+
+
+def test_without_a_curve_the_months_are_still_given():
+    records, events = overlapping()
+    result = spr_delivery_months(spr_delivery_pace(records, events), [])
+    assert result["curve_date"] is None
+    assert [m["curve_position"] for m in result["months"]] == [None, None]
+
+
+def test_nothing_left_to_schedule_gives_none():
+    records = stocks() + [volume(), spr("2027-01-08", 398000)]
+    assert spr_delivery_months(spr_delivery_pace(records, [sale()]), []) is None
+
+
+def test_the_weekly_run_lists_the_delivery_months():
+    from run.weekly import _calculations
+
+    records, events = overlapping()
+    [calc] = [c for c in _calculations(records, events) if c["code_ref"] == "core.calcs.spr_delivery_months"]
+    assert calc["name"] == "spr_delivery_months_2026-12-04"
+    assert [m["month"] for m in calc["result"]["months"]] == ["2026-12", "2027-01"]

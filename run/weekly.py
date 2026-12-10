@@ -30,6 +30,7 @@ from core.calcs import (
     events_as_of,
     spr_allocation_scenarios,
     spr_combined_pace,
+    spr_delivery_months,
     spr_delivery_pace,
     spr_scheduled_week,
     spr_shortfall_change,
@@ -601,6 +602,14 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "code_ref": "core.calcs.spr_shortfall_change",
             "result": {key: value for key, value in change.items() if key != "records"},
             "records": change["records"],
+        })
+    months = spr_delivery_months(pace, daily_cl_curve(records))
+    if months is not None:
+        out.append({
+            "name": f"spr_delivery_months_{months['based_on_spr_week']}",
+            "code_ref": "core.calcs.spr_delivery_months",
+            "result": {key: value for key, value in months.items() if key != "records"},
+            "records": months["records"],
         })
     week = spr_scheduled_week(pace)
     if week is not None:

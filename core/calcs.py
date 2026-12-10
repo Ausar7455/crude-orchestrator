@@ -897,6 +897,80 @@ def spr_scheduled_week(pace_rows: Sequence[dict]) -> dict | None:
     }
 
 
+def spr_delivery_months(pace_rows: Sequence[dict], curve_days: Sequence[dict]) -> dict | None:
+    """Barrels the SPR releases still have scheduled, by delivery month, on the CL curve.
+
+    Takes the rows of spr_delivery_pace and the days of daily_cl_curve. From the
+    day after latest_spr_week to each window's end, an even schedule
+    (volume / window_days a day) is added up by calendar month. Each month:
+      month            YYYY-MM
+      scheduled_kbbl   barrels due that month, all releases
+      by_event         event_id, days and scheduled_kbbl for each release
+      curve_position   where that month's CL contract sits on the latest curve
+                       day: M1 to M6; expired when the month is before M1 (its
+                       contract no longer trades, so no futures month holds
+                       those barrels); None when past the curve or with no curve
+    Also based_on_spr_week, curve_date (None without a curve) and records.
+    The CL contract for a month delivers at Cushing in that month; SPR barrels
+    are Gulf Coast crude, so the match is in timing, not location. Barrels
+    already behind schedule are in no month: when they come is unresolved
+    (Ask Ray, ray_2918db9d9b). None when nothing is left to schedule.
+    Rounded to 0.1.
+    """
+    if not pace_rows:
+        return None
+    based_on = date.fromisoformat(pace_rows[0]["latest_spr_week"])
+    months: dict[str, list[dict]] = {}
+    ids: list[str] = []
+    for row in pace_rows:
+        start = max(date.fromisoformat(row["delivery_start"]), based_on + timedelta(days=1))
+        end = date.fromisoformat(row["delivery_end"])
+        if start > end:
+            continue
+        daily = row["volume_kbbl"] / row["window_days"]
+        day = start
+        while day <= end:
+            month_end = min(end, _next_month_start(day) - timedelta(days=1))
+            days = (month_end - day).days + 1
+            months.setdefault(day.strftime("%Y-%m"), []).append(
+                {"event_id": row["event_id"], "days": days, "scheduled_kbbl": daily * days}
+            )
+            day = month_end + timedelta(days=1)
+        ids += [i for i in row["records"] if i not in ids]
+    if not months:
+        return None
+
+    latest = max(curve_days, key=lambda d: d["date"]) if curve_days else None
+    positions = {p["contract"]: p["position"] for p in latest["curve"]} if latest else {}
+    front = latest["curve"][0]["contract"] if latest and latest["curve"] else None
+    if latest:
+        ids += [i for i in latest["records"] if i not in ids]
+    out = []
+    for month in sorted(months):
+        if month in positions:
+            position = positions[month]
+        elif front is not None and month < front:
+            position = "expired"
+        else:
+            position = None
+        out.append({
+            "month": month,
+            "scheduled_kbbl": _tenth(sum(e["scheduled_kbbl"] for e in months[month])),
+            "by_event": [{**e, "scheduled_kbbl": _tenth(e["scheduled_kbbl"])} for e in months[month]],
+            "curve_position": position,
+        })
+    return {
+        "based_on_spr_week": based_on.isoformat(),
+        "curve_date": latest["date"] if latest else None,
+        "months": out,
+        "records": ids,
+    }
+
+
+def _next_month_start(day: date) -> date:
+    return date(day.year + day.month // 12, day.month % 12 + 1, 1)
+
+
 def _release_type(series_id: str) -> str:
     """sale, exchange or loan from a DOE volume series such as DOE.SPR.EXCHANGE.AWARDED."""
     kind = series_id[len(SPR_VOLUME_PREFIX):].split(".")[0].lower()

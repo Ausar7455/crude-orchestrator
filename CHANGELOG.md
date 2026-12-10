@@ -321,3 +321,11 @@
   contract priority; the split is a scenario, not a fact; a closed window with
   barrels owed is a missed schedule, not cancellation, and stays unresolved
   without a DOE record. From the Ask Ray answer ray_49e9d5c3fa, 2026-12-10.
+- core/calcs.py spr_delivery_months with tests: the barrels SPR releases still
+  have scheduled, added up by delivery month, with each month's place on the CL
+  curve (M1 to M6, expired, or past the curve). Listed in the weekly run as
+  spr_delivery_months_<date>.
+- agents/03-mechanism-crude.md: tie an M1-M2 argument to the months the barrels
+  fall in; spreads can price an expected miss before any announcement; no single
+  signal shows it is priced in; say "consistent with partial anticipation", not
+  "fully priced in". From the Ask Ray answer ray_2918db9d9b, 2026-12-10.
