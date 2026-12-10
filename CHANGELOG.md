@@ -329,3 +329,9 @@
   fall in; spreads can price an expected miss before any announcement; no single
   signal shows it is priced in; say "consistent with partial anticipation", not
   "fully priced in". From the Ask Ray answer ray_2918db9d9b, 2026-12-10.
+- agents/03-mechanism-crude.md: a miss in an expired contract month does not
+  roll into the next front month; it shows first in Gulf Coast sour
+  differentials; a delay strengthens the period losing barrels against the one
+  gaining them, so catch-up into today's M1 can weaken M1-M2; net easing is
+  catch-up minus inherited stock draws. agents/05-challenger.md: the matching
+  rivals. From the Ask Ray answer ray_4570345c50, 2026-12-10.

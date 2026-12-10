@@ -94,6 +94,17 @@ Rules:
   proof, and an unchanged spread may mean anticipated, little Cushing effect, or
   an offset. With weekly stocks and two spreads, say "consistent with partial
   anticipation", never "fully priced in".
+- After expiry: a miss in a month whose contract has expired does not roll into
+  the next front month. It shows first in Gulf Coast sour differentials (not in
+  the data); the new M1 strengthens only if the shortage lasts into its month
+  and reaches Cushing. A physical effect can exist without a clear WTI futures
+  effect. A delay strengthens the period losing availability against the period
+  gaining it: barrels missed in an expired month and expected in today's M1 add
+  M1 supply and can weaken M1-M2; barrels moved from M1 to M2 can strengthen it.
+  Net easing in the catch-up month is the extra deliveries minus inherited stock
+  draws or unmet needs; catch-up that only refills stocks need not weaken the
+  spread. Keep past scarcity, inherited stock tightness and new deliveries
+  apart, each tied to a place and a delivery month.
 - Swing track (2-10 days): forecast fast links (calendar spreads, Brent-WTI,
   cracks, next EIA print versus consensus), not slow inventory effects.
 - Position track (17-120 days): forecast slow links (inventory trend versus the

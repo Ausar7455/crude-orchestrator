@@ -21,7 +21,10 @@ barrels early; a sour release replacing foreign sour imports or feeding higher
 Gulf Coast refinery runs instead of reaching Cushing; an M1-M2 move that M2-M3
 does not share, such as an expiry distortion; and for a claimed Cushing link,
 refinery restarts after maintenance, storms or port closures that bunch
-cargoes, export changes, pipeline outages or rerouting, and contract expiry),
+cargoes, export changes, pipeline outages or rerouting, and contract expiry;
+for an SPR miss in a month whose contract has expired, catch-up into the front
+month that weakens M1-M2 rather than strengthens it, and catch-up that only
+refills stocks the miss drew down),
 shared-source dependencies, reversed causality, missing common drivers, ignored
 publication lags or contract mechanics, and horizon mismatches.
 Return the three weaknesses that matter most and the observation that would settle
