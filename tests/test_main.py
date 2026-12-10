@@ -667,3 +667,60 @@ def test_a_futures_problem_is_a_warning_not_a_stop(tmp_path, capsys):
     assert code == 0
     err = capsys.readouterr().err
     assert "Futures: CLH7: HTTP Error 429" in err and "Futures rejected x: bad" in err
+
+
+# --- Ask Ray questions ---------------------------------------------------------
+
+
+def test_a_run_with_a_mechanism_disagreement_prints_and_saves_an_ask_ray_question(tmp_path, capsys):
+    from run.ask_ray import read_ledger
+    from run.main import main
+    from run.weekly import WeeklyRun
+
+    decision = {"from_agent": "orchestrator", "payload_type": "decision",
+                "payload": {"decision": "monitor", "reasons": ["x"], "disagreement_class": "mechanism"}}
+    challenge = {"from_agent": "challenger", "payload_type": "challenge",
+                 "payload": {"step": 2, "rival_explanation": "Exports rose by 900 kb/d."}}
+
+    def run_week(**kwargs):
+        return WeeklyRun(kwargs["run_id"], [challenge, decision], "monitor", None)
+
+    code = main(
+        ["--store", str(tmp_path / "research.db")],
+        env_path=env_file(tmp_path, EIA_API_KEY="eia-key"),
+        environ={},
+        fetch_eia=Fetch(StewardResult(records=[eia_record()])),
+        fetch_cftc=Fetch(StewardResult(records=[cftc_record()])),
+        run_week=run_week,
+        client_factory=lambda: Boom(),
+        now=NOW,
+    )
+    printed = capsys.readouterr().out
+
+    assert code == 0
+    assert "Ask Ray Answer" in printed
+    assert "Strongest rival: Exports rose by [number] kb/d." in printed
+    [entry] = read_ledger(tmp_path / "ask_ray.yaml")
+    assert entry["status"] == "open"
+    assert entry["run_id"].startswith("run_")
+
+
+def test_a_run_without_a_cause_and_effect_question_prints_none(tmp_path, capsys):
+    from run.main import main
+    from run.weekly import WeeklyRun
+
+    def run_week(**kwargs):
+        return WeeklyRun(kwargs["run_id"], [], "insufficient_evidence", None)
+
+    main(
+        ["--store", str(tmp_path / "research.db")],
+        env_path=env_file(tmp_path, EIA_API_KEY="eia-key"),
+        environ={},
+        fetch_eia=Fetch(StewardResult(records=[eia_record()])),
+        fetch_cftc=Fetch(StewardResult(records=[cftc_record()])),
+        run_week=run_week,
+        client_factory=lambda: Boom(),
+        now=NOW,
+    )
+    assert "Ask Ray Answer" not in capsys.readouterr().out
+    assert not (tmp_path / "ask_ray.yaml").exists()

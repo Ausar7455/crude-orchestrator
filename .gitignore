@@ -8,3 +8,4 @@ store/*.db
 store/audit.jsonl
 store/rejected_replies.jsonl
 store/weekly_estimates.yaml
+store/ask_ray.yaml

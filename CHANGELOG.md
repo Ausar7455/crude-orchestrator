@@ -207,3 +207,13 @@
     transfers ending on or before the week.
   - adjustment_estimate_kbd: the per-day residual minus that baseline, a rough
     weekly adjustment.
+- run/ask_ray.py: questions for the owner to put to the Ask Ray chatbot when a
+  run is stuck on cause and effect. A question is raised only when the
+  orchestrator classes a disagreement as mechanism or expectations, or a scored
+  forecast missed for a mechanism, expectations or counterforce reason; at most
+  two per run. `python -m run` prints them under "Ask Ray Answer" and saves them
+  in store/ask_ray.yaml (git-ignored: the repository is public). Numbers in
+  agent text are replaced with [number], so licensed prices never leave the
+  project. `python -m run.ask_ray` lists open questions, adds one by hand, or
+  saves a pasted answer. The agents never read the answers. docs/ASK_RAY.md.
+- run/weekly.py: the final decision keeps the orchestrator's disagreement_class.

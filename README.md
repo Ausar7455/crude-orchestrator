@@ -38,6 +38,8 @@ Start with [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
 
 ## Seasonal tendencies
 config/seasonal_windows.yaml lists calendar windows as base-rate priors; see docs/SEASONALS.md.
+When a run is stuck on cause and effect, it prints a question to put to the Ask Ray
+chatbot; see [docs/ASK_RAY.md](docs/ASK_RAY.md).
 
 ## Status
 v0.1: design, contracts and core calculations. Data fetchers and agent runs are next.
