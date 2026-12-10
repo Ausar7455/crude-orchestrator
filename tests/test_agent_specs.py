@@ -30,6 +30,12 @@ def test_the_mechanism_agent_has_the_spr_checklist():
         "withdrawal capacity",
         "later period",
         "stocks alone cannot",
+        "spr_allocation_scenarios_<date>",
+        "not contract priority",
+        "scenarios, not facts",
+        "unresolved",
+        "not cancellation",
+        "prompt market",
     ):
         assert phrase in text, phrase
 

@@ -677,6 +677,67 @@ def spr_shortfall_change(records: Iterable[dict], events: Iterable[dict]) -> dic
     }
 
 
+def spr_allocation_scenarios(records: Iterable[dict], events: Iterable[dict]) -> dict | None:
+    """Two ways to split the shared SPR draw between overlapping releases.
+
+    Scenarios, not facts: a shared draw shows combined execution, not which
+    release was delivered first, and no rule says the earlier deadline gets
+    priority (Ask Ray, ray_49e9d5c3fa). Takes the releases and draw of
+    spr_combined_pace. Returns latest_spr_week, spr_draw_kbbl, records and two
+    lists, one row per release:
+      earliest_deadline_first  the draw fills releases in order of window end
+                               (then event_id), each up to its volume
+      in_proportion            the draw is split in proportion to the barrels
+                               each schedule had due by the latest week
+    Each row: event_id, delivery_end, assigned_draw_kbbl, remaining_kbbl
+    (volume minus assigned), window_ended, days_left_in_window,
+    required_pace_kbd (remaining / days left; None once the window has ended)
+    and owed_after_window_kbbl (what is left after the window closed; None while
+    it is open). Barrels owed after a window closed are unresolved: neither moved
+    into a later window nor cancelled. In earliest_deadline_first, any draw
+    beyond all the volumes is left unassigned. None when spr_combined_pace is
+    None. Rounded to 0.1.
+    """
+    raw = _combined(list(records), events, None)
+    if raw is None:
+        return None
+    latest_day = date.fromisoformat(raw["latest_spr_week"])
+    releases = raw["releases"]
+
+    def rows(assigned: dict[str, float]) -> list[dict]:
+        out = []
+        for release in releases:
+            remaining = release["volume"] - assigned[release["event_id"]]
+            days_left = max(0, (release["end"] - latest_day).days)
+            ended = days_left == 0
+            out.append({
+                "event_id": release["event_id"],
+                "delivery_end": release["end"].isoformat(),
+                "assigned_draw_kbbl": _tenth(assigned[release["event_id"]]),
+                "remaining_kbbl": _tenth(remaining),
+                "window_ended": ended,
+                "days_left_in_window": days_left,
+                "required_pace_kbd": None if ended else _tenth(remaining / days_left),
+                "owed_after_window_kbbl": _tenth(remaining) if ended else None,
+            })
+        return out
+
+    left, first = raw["draw"], {}
+    for release in sorted(releases, key=lambda r: (r["end"], r["event_id"])):
+        take = min(max(left, 0), release["volume"])
+        first[release["event_id"]] = take
+        left -= take
+    due = sum(r["due"] for r in releases)
+    share = {r["event_id"]: raw["draw"] * r["due"] / due if due else 0 for r in releases}
+    return {
+        "latest_spr_week": raw["latest_spr_week"],
+        "spr_draw_kbbl": raw["draw"],
+        "earliest_deadline_first": rows(first),
+        "in_proportion": rows(share),
+        "records": raw["records"],
+    }
+
+
 def _week_pair(records: list[dict], events: list[dict], week: str | None) -> tuple[dict, dict] | None:
     """_combined at week (None: the latest) and at the week seven days before.
 
@@ -718,10 +779,13 @@ def _combined(records: list[dict], events: Iterable[dict], week: str | None) -> 
         return None
     baseline = max(before)
     expected = total = 0
-    for _, (start, end), chosen in begun:
+    releases = []
+    for event, (start, end), chosen in begun:
         days = (min(latest_day, end) - start).days + 1
-        expected += chosen["value"] / ((end - start).days + 1) * days
+        due = chosen["value"] / ((end - start).days + 1) * days
+        expected += due
         total += chosen["value"]
+        releases.append({"event_id": event["event_id"], "end": end, "volume": chosen["value"], "due": due})
     last_end = max(end for _, (_start, end), _ in begun)
     return {
         "event_ids": [event["event_id"] for event, _, _ in begun],
@@ -730,6 +794,7 @@ def _combined(records: list[dict], events: Iterable[dict], week: str | None) -> 
         "last_delivery_end": last_end.isoformat(),
         "days_left": max(0, (last_end - latest_day).days),
         "expected": expected,
+        "releases": releases,
         "draw": stocks[baseline]["value"] - stocks[latest_week]["value"],
         "total": total,
         "records": [chosen["record_id"] for _, _, chosen in begun]

@@ -71,6 +71,16 @@ Rules:
   are not lost: they may relieve a later period instead of this one. Commercial
   stocks alone cannot show missing SPR deliveries; higher runs, stronger exports,
   lower imports or pipeline changes leave the same pattern.
+- Overlapping SPR releases: a shared draw shows combined execution, not contract
+  priority. spr_allocation_scenarios_<date> splits it two ways (earliest deadline
+  first, in proportion to each schedule); quote them as scenarios, not facts,
+  and say which one a conclusion depends on. A window that closed with barrels
+  owed (owed_after_window_kbbl) is a missed schedule, not cancellation: those
+  barrels are unresolved, neither rolled into the later release nor dropped,
+  unless a DOE record confirms an extension, revised schedule or cut. Owed
+  barrels can tighten the prompt market even if they arrive later; repeated
+  misses make that later supply less certain. Outbound deliveries are separate
+  from the return of exchange barrels to the reserve.
 - Swing track (2-10 days): forecast fast links (calendar spreads, Brent-WTI,
   cracks, next EIA print versus consensus), not slow inventory effects.
 - Position track (17-120 days): forecast slow links (inventory trend versus the

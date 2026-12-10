@@ -28,6 +28,7 @@ from core.calcs import (
     daily_brent_wti_spread,
     daily_cl_curve,
     events_as_of,
+    spr_allocation_scenarios,
     spr_combined_pace,
     spr_delivery_pace,
     spr_scheduled_week,
@@ -584,6 +585,14 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "code_ref": "core.calcs.spr_combined_pace",
             "result": {key: value for key, value in combined.items() if key != "records"},
             "records": combined["records"],
+        })
+    scenarios = spr_allocation_scenarios(records, events)
+    if scenarios is not None:
+        out.append({
+            "name": f"spr_allocation_scenarios_{scenarios['latest_spr_week']}",
+            "code_ref": "core.calcs.spr_allocation_scenarios",
+            "result": {key: value for key, value in scenarios.items() if key != "records"},
+            "records": scenarios["records"],
         })
     change = spr_shortfall_change(records, events)
     if change is not None:
