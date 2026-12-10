@@ -23,7 +23,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-from core.calcs import brier_score, daily_brent_wti_spread, weekly_crude_balance
+from core.calcs import brier_score, daily_brent_wti_spread, events_as_of, weekly_crude_balance
 from core.gates import citation_problems, decision_without_gap, has_expectations_gap
 from store import StoreError
 
@@ -141,7 +141,7 @@ def weekly_run(
         raise ValueError("question is required")
 
     records = store.evidence_as_of(as_of)
-    events = store.events()
+    events = events_as_of(store.events(), as_of)
     messages: list[dict] = []
     issues: list[str] = []
 

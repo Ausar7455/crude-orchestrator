@@ -3,7 +3,9 @@
 `python -m run` reads keys from .env, fetches the last four weeks of the EIA
 weekly crude balance (stocks, production, imports, exports, refinery runs), the
 last ten trading days of WTI and Brent spot prices, and the latest CFTC crude
-positions, saves them, and asks the weekly runner for a
+positions, the active DOE SPR sale and exchange postings from
+www.spr.doe.gov, plus any SPR notices the owner typed into
+config/spr_notices.yaml, saves them, and asks the weekly runner for a
 decision.
 `--dry-run` still fetches and saves, and it does not call a model.
 
@@ -22,9 +24,12 @@ from run.weekly import MODELS, default_client, weekly_run
 from store import Store, StoreError
 from steward.cftc import CftcError, fetch_crude_oil_cot
 from steward.eia import EiaError, fetch_eia_evidence
+from steward.spr_notices import load_spr_notices
+from steward.spr_postings import fetch_spr_postings
 
 fetch_eia = fetch_eia_evidence
 fetch_cftc = fetch_crude_oil_cot
+default_fetch_spr = fetch_spr_postings
 
 ROOT = Path(__file__).resolve().parents[1]
 QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
@@ -83,6 +88,8 @@ def main(
     run_week=weekly_run,
     client_factory=default_client,
     now: datetime | None = None,
+    spr_notices_path: Path | str | None = None,
+    fetch_spr=None,
 ) -> int:
     """Fetch, save, and (unless --dry-run) judge one swing week. Returns a process code."""
     parser = argparse.ArgumentParser(
@@ -122,8 +129,19 @@ def main(
         return 1
 
     problems = _fetch_problems("EIA", eia) + _fetch_problems("CFTC", cftc)
+    notices = load_spr_notices(
+        ROOT / "config" / "spr_notices.yaml" if spr_notices_path is None else spr_notices_path,
+        retrieved_at=clock,
+    )
+    problems += [f"SPR notices rejected {row['notice']}: {row['reason']}" for row in notices.rejected]
+    # DOE problems are warnings: a missing SPR posting must not block the EIA run.
+    spr = (fetch_spr or default_fetch_spr)(retrieved_at=clock)
+    for line in spr.warnings:
+        print(f"SPR postings: {line}", file=sys.stderr)
     with Store(args.store) as store:
-        saved, already = _save_new(store, [*eia.records, *cftc.records])
+        saved, already = _save_new(store, [*eia.records, *cftc.records, *spr.records])
+        problems += _save_notices(store, notices)
+        _save_postings(store, spr.events)
         if problems:
             for line in problems:
                 print(line, file=sys.stderr)
@@ -207,6 +225,64 @@ def _save_new(store, records: list[dict]) -> tuple[int, int]:
         else:
             saved += 1
     return saved, already
+
+
+def _save_notices(store, notices) -> list[str]:
+    """Save new SPR notices and new status entries. Returns problems; empty means none.
+
+    A notice already saved is skipped when unchanged. One whose saved fields
+    were edited is reported and left as it was: records are append-only.
+    """
+    problems = []
+    stored = {record["record_id"]: record for record in store.evidence()}
+    for record, event in zip(notices.records, notices.events):
+        old = stored.get(record["record_id"])
+        if old is not None and _without_retrieved(old) != _without_retrieved(record):
+            problems.append(
+                f"SPR notice {event['event_id']} changed after it was saved; "
+                "add a new notice with a new event_id instead"
+            )
+            continue
+        if old is None:
+            store.append_evidence(record)
+        snapshots = store.event_snapshots(event["event_id"])
+        if snapshots and snapshots[-1] == event:
+            continue
+        try:
+            store.append_event(event)
+        except StoreError:
+            problems.append(
+                f"SPR notice {event['event_id']} changed after it was saved; "
+                "only new history entries can be added"
+            )
+    return problems
+
+
+def _save_postings(store, events: list[dict]) -> None:
+    """Save fetched SPR events, keeping each one's history append-only.
+
+    A fetched event carries one history entry dated this run. It is saved when
+    new; after that, a snapshot is added only when the status changes or a new
+    record backs it, by adding this run's entry to the stored history.
+    """
+    for event in events:
+        snapshots = store.event_snapshots(event["event_id"])
+        if not snapshots:
+            store.append_event(event)
+            continue
+        stored = snapshots[-1]
+        new_sources = [s for s in event["primary_sources"] if s not in stored["primary_sources"]]
+        if event["status"] == stored["status"] and not new_sources:
+            continue
+        store.append_event({
+            **event,
+            "primary_sources": stored["primary_sources"] + new_sources,
+            "history": stored["history"] + event["history"][-1:],
+        })
+
+
+def _without_retrieved(record: dict) -> dict:
+    return {key: value for key, value in record.items() if key != "retrieved_at"}
 
 
 def _reasons(result) -> list[str]:

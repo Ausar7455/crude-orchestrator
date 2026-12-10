@@ -1,0 +1,30 @@
+# DOE Strategic Petroleum Reserve notices, typed in by the owner.
+#
+# DOE publishes no feed of SPR sales, exchanges or loans, so copy each official
+# notice here. `python -m run` checks every entry (steward/spr_notices.py) and
+# saves it as one evidence record (the volume) and one event-ledger entry.
+#
+# Rules:
+# - Copy only from an official DOE page (https on energy.gov or spr.doe.gov).
+# - action: sale, exchange or loan. volume_kbbl: thousand barrels.
+# - history: dated statuses, oldest first, each time with a timezone (Z = UTC).
+#   The first entry is the announcement; agents see an entry only after its time.
+#   Statuses: proposed, enacted, effective, enforced, amended, suspended, revoked.
+# - To record a later status, add a history entry. Do not change an entry that a
+#   run has already saved: records are append-only, and the run will stop and
+#   say so. If a notice was wrong, add a new notice with a new event_id.
+#
+# Example (not real, kept as a comment):
+#
+#  - event_id: evt_2026_101
+#    title: DOE emergency sale of 10 million barrels
+#    action: sale
+#    volume_kbbl: 10000
+#    delivery_start: 2026-12-01
+#    delivery_end: 2026-12-31
+#    source_url: https://www.energy.gov/hgeo/opr/...
+#    history:
+#      - {at: "2026-11-15T20:00:00Z", status: enacted}
+#      - {at: "2026-12-01T14:00:00Z", status: effective}
+
+notices: []

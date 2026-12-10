@@ -137,3 +137,28 @@
   not production or imports, so it showed up as unexplained. EIA's crude
   "adjustment" is not published weekly through its API (monthly only), so it
   is not fetched.
+- DOE SPR notices, typed in by the owner. DOE publishes no feed of SPR sales,
+  exchanges or loans, so config/spr_notices.yaml holds them by hand (empty to
+  start). steward/spr_notices.py checks each one (https link on energy.gov or
+  spr.doe.gov, positive volume, delivery window in order, dated history with a
+  timezone, no "rumored") and makes one evidence record (series
+  DOE.SPR.SALE/EXCHANGE/LOAN, thousand barrels) and one event. `python -m run`
+  saves new notices and new status entries, and stops with a message if a
+  saved notice was edited. No network access, so no allowlist change.
+- Schema: contracts/event.schema.json instrument gains "spr_release" (test in
+  tests/test_spr_notices.py).
+- Point-in-time for events: core/calcs.py events_as_of keeps only history
+  entries at or before the run's cutoff and sets the status from the last one;
+  run/weekly.py now passes the ledger through it (tests/test_events_as_of.py).
+  Before, agents saw every event whatever its date.
+- steward/spr_postings.py: fetches DOE SPR sale and exchange postings every run
+  from www.spr.doe.gov (JSON lists behind the public notice pages, plus each
+  posting's award and request-for-proposal PDFs). Code reads the barrels awarded
+  and "as of" date, and the delivery months in RFP section B.1, by fixed
+  patterns; a model never reads the PDFs. Each posting becomes evidence records
+  and an spr_release event ("proposed", then "enacted" once awarded). First-seen
+  time is the publication time. Problems are warnings and never stop the run.
+- run/main.py saves fetched SPR events append-only: a new snapshot only when the
+  status changes or a new record backs it.
+- Allowlist: spr_doe (www.spr.doe.gov), owner-approved 2026-12-10, review in
+  security/reviews/spr_doe.md. New dependency: pypdf.
