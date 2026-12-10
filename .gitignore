@@ -7,3 +7,4 @@ store/*.db
 .pytest_cache/
 store/audit.jsonl
 store/rejected_replies.jsonl
+store/weekly_estimates.yaml

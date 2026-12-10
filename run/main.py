@@ -5,7 +5,8 @@ weekly crude balance (stocks, production, imports, exports, refinery runs), the
 last ten trading days of WTI and Brent spot prices, and the latest CFTC crude
 positions, the active DOE SPR sale and exchange postings from
 www.spr.doe.gov, plus any SPR notices the owner typed into
-config/spr_notices.yaml, saves them, and asks the weekly runner for a
+config/spr_notices.yaml and the weekly API and consensus figures typed into
+store/weekly_estimates.yaml (by `python -m run.enter_estimates`), saves them, and asks the weekly runner for a
 decision.
 `--dry-run` still fetches and saves, and it does not call a model.
 
@@ -26,12 +27,15 @@ from steward.cftc import CftcError, fetch_crude_oil_cot
 from steward.eia import EiaError, fetch_eia_evidence
 from steward.spr_notices import load_spr_notices
 from steward.spr_postings import fetch_spr_postings
+from steward.weekly_estimates import load_weekly_estimates
 
 fetch_eia = fetch_eia_evidence
 fetch_cftc = fetch_crude_oil_cot
 default_fetch_spr = fetch_spr_postings
 
 ROOT = Path(__file__).resolve().parents[1]
+# Typed in each week by `python -m run.enter_estimates`; kept out of git like the store.
+ESTIMATES_PATH = ROOT / "store" / "weekly_estimates.yaml"
 QUESTION = "Will US crude stocks draw over the next 2 to 10 days?"
 
 
@@ -90,6 +94,7 @@ def main(
     now: datetime | None = None,
     spr_notices_path: Path | str | None = None,
     fetch_spr=None,
+    estimates_path: Path | str | None = None,
 ) -> int:
     """Fetch, save, and (unless --dry-run) judge one swing week. Returns a process code."""
     parser = argparse.ArgumentParser(
@@ -134,6 +139,11 @@ def main(
         retrieved_at=clock,
     )
     problems += [f"SPR notices rejected {row['notice']}: {row['reason']}" for row in notices.rejected]
+    estimates = load_weekly_estimates(
+        ESTIMATES_PATH if estimates_path is None else estimates_path,
+        retrieved_at=clock,
+    )
+    problems += [f"Weekly estimates rejected {row['entry']}: {row['reason']}" for row in estimates.rejected]
     # DOE problems are warnings: a missing SPR posting must not block the EIA run.
     spr = (fetch_spr or default_fetch_spr)(retrieved_at=clock)
     for line in spr.warnings:
@@ -141,6 +151,7 @@ def main(
     with Store(args.store) as store:
         saved, already = _save_new(store, [*eia.records, *cftc.records, *spr.records])
         problems += _save_notices(store, notices)
+        problems += _save_typed(store, estimates.records)
         _save_postings(store, spr.events)
         if problems:
             for line in problems:
@@ -254,6 +265,28 @@ def _save_notices(store, notices) -> list[str]:
             problems.append(
                 f"SPR notice {event['event_id']} changed after it was saved; "
                 "only new history entries can be added"
+            )
+    return problems
+
+
+def _save_typed(store, records: list[dict]) -> list[str]:
+    """Save new typed-in weekly estimates. Returns problems; empty means none.
+
+    An estimate already saved is skipped when unchanged. One whose saved value
+    was edited is reported and left as it was: records are append-only.
+    """
+    problems = []
+    stored = {record["record_id"]: record for record in store.evidence()}
+    for record in records:
+        old = stored.get(record["record_id"])
+        if old is None:
+            store.append_evidence(record)
+        elif _without_retrieved(old) != _without_retrieved(record):
+            week = record["observation_period"]["end"]
+            figure = "api" if record["source"] == "API" else "consensus"
+            problems.append(
+                f"Weekly estimate {week} {figure} changed after it was saved; "
+                "a saved figure stays as it was"
             )
     return problems
 

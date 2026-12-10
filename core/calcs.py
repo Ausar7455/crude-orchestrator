@@ -171,6 +171,68 @@ def daily_brent_wti_spread(records: Iterable[dict]) -> list[dict]:
     return days
 
 
+# Typed-in expectations for the EIA commercial crude stock change (steward/weekly_estimates.py).
+API_CRUDE_CHANGE = "API.WSR.CRUDE_STOCK_CHANGE"
+CONSENSUS_CRUDE_CHANGE = "CONSENSUS.PET.WCESTUS1.W.CHANGE"
+COMMERCIAL_STOCKS = "PET.WCESTUS1.W"
+STOCK_UNIT = "thousand barrels"
+
+
+def weekly_stock_surprise(records: Iterable[dict]) -> list[dict]:
+    """How EIA's crude stock change compared with what was expected, per week, oldest first.
+
+    One entry for each week that has an API figure or a consensus. All values
+    are commercial crude stock changes in thousand barrels:
+      api_kbbl, consensus_kbbl   the typed-in figures (None when missing)
+      eia_change_kbbl            EIA stocks minus the week before (None until both are out)
+      api_minus_consensus_kbbl   API's surprise, known Tuesday evening
+      eia_minus_consensus_kbbl   EIA's surprise, known Wednesday
+      eia_minus_api_kbbl         how far EIA landed from API
+    A surprise is None when either side is missing. Negative means a bigger draw
+    (or smaller build) than expected. When a value was published more than once,
+    the latest published_at wins.
+    """
+    wanted = (API_CRUDE_CHANGE, CONSENSUS_CRUDE_CHANGE, COMMERCIAL_STOCKS)
+    latest: dict[tuple[str, str], dict] = {}
+    for record in records:
+        series = record.get("series_id")
+        if series not in wanted:
+            continue
+        if record.get("unit") != STOCK_UNIT:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {STOCK_UNIT!r}")
+        key = (series, record["observation_period"]["end"])
+        if key not in latest or _parse(record["published_at"]) > _parse(latest[key]["published_at"]):
+            latest[key] = record
+
+    weeks = []
+    for week in sorted({end for series, end in latest if series != COMMERCIAL_STOCKS}):
+        api = latest.get((API_CRUDE_CHANGE, week))
+        consensus = latest.get((CONSENSUS_CRUDE_CHANGE, week))
+        prior = (date.fromisoformat(week) - timedelta(days=DAYS_PER_WEEK)).isoformat()
+        stocks = [latest.get((COMMERCIAL_STOCKS, week)), latest.get((COMMERCIAL_STOCKS, prior))]
+        eia = stocks[0]["value"] - stocks[1]["value"] if all(stocks) else None
+        values = {
+            "api": api["value"] if api else None,
+            "consensus": consensus["value"] if consensus else None,
+            "eia": eia,
+        }
+        weeks.append({
+            "week_ending": week,
+            "api_kbbl": values["api"],
+            "consensus_kbbl": values["consensus"],
+            "eia_change_kbbl": eia,
+            "api_minus_consensus_kbbl": _difference(values["api"], values["consensus"]),
+            "eia_minus_consensus_kbbl": _difference(eia, values["consensus"]),
+            "eia_minus_api_kbbl": _difference(eia, values["api"]),
+            "records": [r["record_id"] for r in (api, consensus, *(stocks if eia is not None else [])) if r],
+        })
+    return weeks
+
+
+def _difference(a, b):
+    return None if a is None or b is None else a - b
+
+
 def brier_score(probabilities: Sequence[float], outcomes: Sequence[int]) -> float:
     """Mean squared error of probability forecasts. 0 = perfect, 0.25 = coin flip."""
     if len(probabilities) != len(outcomes) or not probabilities:
