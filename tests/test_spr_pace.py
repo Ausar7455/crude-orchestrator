@@ -349,3 +349,16 @@ def test_without_terms_the_type_comes_from_the_volume_series():
     assert row["earliest_return_month"] is None
     [row] = spr_delivery_pace(stocks() + [volume()], [sale()])
     assert row["release_type"] == "sale"
+
+
+def test_each_row_carries_the_grades_and_sites_offered():
+    terms = {"release_type": "exchange", "authority": "unknown", "earliest_return_month": None,
+             "latest_return_month": None, "grades": ["sour"], "sites": ["Big Hill", "Bryan Mound"]}
+    [row] = spr_delivery_pace(stocks() + [volume()], [{**sale(), "spr_terms": terms}])
+    assert row["grades"] == ["sour"]
+    assert row["sites"] == ["Big Hill", "Bryan Mound"]
+
+
+def test_without_grades_and_sites_they_are_unknown():
+    [row] = spr_delivery_pace(stocks() + [volume()], [sale()])
+    assert row["grades"] is None and row["sites"] is None

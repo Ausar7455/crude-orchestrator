@@ -105,3 +105,35 @@ def test_the_latest_publication_wins():
         settle("2027-02", "2026-12-09", 81.18),
     ])
     assert days[0]["curve"][0]["usd_bbl"] == 82.01
+
+
+def test_m2_minus_m3_checks_whether_a_front_spread_move_is_just_the_front_month():
+    # Ask Ray, 2026-12-10: corroborate M1-M2 with the adjacent spread, so an
+    # expiry distortion in M1 alone is not read as a change in supply.
+    days = daily_cl_curve([
+        *full_curve("2026-12-08", [82.29, 81.52, 80.90, 80.30, 79.80, 79.30]),
+        *full_curve("2026-12-09", [82.01, 81.18, 80.55, 80.00, 79.50, 79.04]),
+    ])
+    assert days[0]["m2_minus_m3_usd_bbl"] == 0.62  # 81.52 - 80.90
+    assert days[1]["m2_minus_m3_usd_bbl"] == 0.63  # 81.18 - 80.55
+    assert days[0]["change_from_prior_m2_m3_usd_bbl"] is None
+    assert days[1]["change_from_prior_m2_m3_usd_bbl"] == 0.01
+
+
+def test_without_m3_there_is_no_m2_m3_spread():
+    days = daily_cl_curve([
+        *full_curve("2026-12-08", [82.29, 81.52]),
+        *full_curve("2026-12-09", [82.01, 81.18, 80.55]),
+    ])
+    assert days[0]["m2_minus_m3_usd_bbl"] is None
+    assert days[1]["m2_minus_m3_usd_bbl"] == 0.63
+    assert days[1]["change_from_prior_m2_m3_usd_bbl"] is None
+
+
+def test_a_m2_m3_change_across_a_roll_is_not_reported():
+    days = daily_cl_curve([
+        *full_curve("2026-12-19", [82.0, 81.2, 80.6, 80.0, 79.5, 79.0]),
+        *full_curve("2026-12-22", [81.0, 80.4, 79.9, 79.4, 78.9, 78.5], MONTHS[1:]),
+    ])
+    assert days[1]["m2_minus_m3_usd_bbl"] == 0.5
+    assert days[1]["change_from_prior_m2_m3_usd_bbl"] is None

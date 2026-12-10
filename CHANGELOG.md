@@ -262,3 +262,32 @@
   agents/03-mechanism-crude.md: moving barrels from the SPR to commercial tanks
   changes who holds them, not total US stocks; when exchange returns begin.
   Both from an Ask Ray answer, 2026-12-10.
+- contracts/event.schema.json: spr_terms may carry grades (sweet, sour) and
+  sites (Bayou Choctaw, Big Hill, Bryan Mound, West Hackberry); null when the
+  RFP could not be read. Optional, so earlier terms stay valid. Tests in
+  tests/test_spr_postings.py.
+- steward/spr_postings.py grades_and_sites: the streams and sites offered, from
+  the rows of the RFP's section B.1 tables. The award does not say which rows
+  were awarded. A warning when they cannot be read.
+  core/calcs.py spr_delivery_pace: each row carries grades and sites.
+- steward/eia.py: the weekly balance request also brings Cushing crude stocks
+  (W_EPC0_SAX_YCUOK_MBBL), Gulf Coast (PADD 3) crude stocks (WCESTP31),
+  PADD 3 commercial crude imports (WCEIMP32) and PADD 3 refiner net input
+  (WCRRIP32), with geography "Cushing, OK" or "PADD 3". Same EIA route, no new
+  source. core/calcs.py weekly_regional_crude: their levels and week-on-week
+  changes, given to the agents as regional_crude_week_ending_<date>.
+- core/calcs.py daily_cl_curve: M2-M3 and its day-on-day change, to check
+  whether an M1-M2 move is only the front month.
+- agents/03-mechanism-crude.md: a sour Gulf Coast release reaches Cushing only
+  by displacement; how PADD 3 imports, PADD 3 runs, Cushing stocks and M2-M3
+  separate the routes; the missing Gulf sour, coast-Cushing and pipeline data go
+  under missing_information. agents/05-challenger.md: the matching rivals.
+  From an Ask Ray answer, 2026-12-10.
+- agents/03-mechanism-crude.md: read the regional crude series over several
+  weeks for where SPR barrels were offset (import replacement, refinery
+  absorption, the Cushing link); higher runs do not by themselves weaken M1-M2;
+  PADD 3 stocks alone do not tell the routes apart; conflicting signals are
+  mixed or unresolved; no seasonal baseline exists yet. Corrects the first
+  version, which read lower imports or higher runs as supporting the Cushing
+  link. agents/05-challenger.md: look-alikes for a Cushing link. From the Ask
+  Ray answer ray_58e724979e, 2026-12-10.

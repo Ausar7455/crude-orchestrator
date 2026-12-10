@@ -10,7 +10,9 @@ exchanges) this steward makes:
   awarded and the "as of" date (series DOE.SPR.<TYPE>.AWARDED, thousand barrels);
 - one event (instrument spr_release): "proposed" while there is no award file,
   "enacted" once there is. The delivery window comes from the months in section
-  B.1 of the "Request for Proposal" PDF, or is "unknown".
+  B.1 of the "Request for Proposal" PDF, or is "unknown". Its spr_terms give the
+  release type, the return months of an exchange, and the crude grades (sweet,
+  sour) and SPR sites offered, from the rows of the B.1 tables.
 
 Numbers are read by fixed patterns in code, never by a model. PDF text is data:
 it is checked for instruction-like text and only dates and numbers are kept.
@@ -63,6 +65,13 @@ _RETURN_HEADER = re.compile(r"RP1\s+RP2\s+RP3\s+RP4")
 _RETURN_TOKEN = re.compile(
     r"\b(?:(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
     r"Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)|(20\d\d))\b"
+)
+# A B.1 table row starts with the site, the stream and the barrels offered, then
+# the delivery month: "Bryan  Mound Sour 1,000,000 Nov-26 Bryan  Mound ...".
+SITES = ("Bayou Choctaw", "Big Hill", "Bryan Mound", "West Hackberry")
+_STREAM_ROW = re.compile(
+    r"\b(" + "|".join(r"\s+".join(site.split()) for site in SITES) + r")\s+(Sweet|Sour)\s+[\d,]+\s+"
+    + _MONTH.pattern
 )
 # Headings, not table-of-contents lines (those are followed by dots).
 _B1 = re.compile(r"B\.1\s+INTRODUCTION(?!\s*\.)")
@@ -130,6 +139,23 @@ def return_months(text: str) -> tuple[str, str] | None:
     if not found:
         return None
     return "%04d-%02d" % min(found), "%04d-%02d" % max(found)
+
+
+def grades_and_sites(text: str) -> tuple[list[str], list[str]] | None:
+    """(grades, sites) offered in the B.1 table rows, each sorted, or None.
+
+    Grades are "sweet" and "sour"; sites are the four SPR sites. The award does
+    not say which rows were awarded, so these are what the release offered.
+    """
+    section = _section_b1(text)
+    if section is None:
+        return None
+    rows = _STREAM_ROW.findall(section)
+    if not rows:
+        return None
+    grades = sorted({stream.lower() for _, stream, *_ in rows})
+    sites = sorted({" ".join(site.split()) for site, *_ in rows})
+    return grades, sites
 
 
 def fetch_spr_postings(
@@ -222,13 +248,16 @@ def _one_posting(posting, kind, list_url, retrieved_at, read, to_text, result) -
                 "observation_period": {"start": as_of, "end": as_of},
             })
 
-    window = returns = None
+    window = returns = streams = None
     if rfp_url is not None:
         rfp = _read_pdf(rfp_url, read, to_text, title, "request for proposal", result)
         window = delivery_months(rfp) if rfp is not None else None
         returns = return_months(rfp) if rfp is not None and kind == "exchange" else None
+        streams = grades_and_sites(rfp) if rfp is not None else None
     if window is None:
         result.warnings.append(f"{title}: delivery window could not be read; left unknown")
+    if streams is None:
+        result.warnings.append(f"{title}: grade and site could not be read; left unknown")
     if kind == "exchange" and returns is None:
         result.warnings.append(f"{title}: return periods could not be read; left unknown")
 
@@ -253,6 +282,8 @@ def _one_posting(posting, kind, list_url, retrieved_at, read, to_text, result) -
             "authority": "unknown",
             "earliest_return_month": returns[0] if returns else None,
             "latest_return_month": returns[1] if returns else None,
+            "grades": streams[0] if streams else None,
+            "sites": streams[1] if streams else None,
         },
         "history": [{"at": seen, "status": status, "source_record": records[-1]["record_id"]}],
     }

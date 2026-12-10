@@ -362,6 +362,10 @@ def balance_rows(period="2026-11-27"):
         {"period": period, "series": "WCREXUS2", "value": "3722", "units": "MBBL/D"},
         {"period": period, "series": "WCRRIUS2", "value": "17405", "units": "MBBL/D"},
         {"period": period, "series": "WCSSTUS1", "value": "270458", "units": "MBBL"},
+        {"period": period, "series": "W_EPC0_SAX_YCUOK_MBBL", "value": "25023", "units": "MBBL"},
+        {"period": period, "series": "WCESTP31", "value": "237861", "units": "MBBL"},
+        {"period": period, "series": "WCEIMP32", "value": "737", "units": "MBBL/D"},
+        {"period": period, "series": "WCRRIP32", "value": "9905", "units": "MBBL/D"},
     ]
 
 
@@ -379,7 +383,29 @@ def fetch_balance(rows, **kwargs):
 
 
 def test_balance_covers_stocks_production_imports_exports_and_refinery_runs():
-    assert BALANCE_SERIES == ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2", "WCSSTUS1")
+    assert BALANCE_SERIES[:6] == ("WCESTUS1", "WCRFPUS2", "WCRIMUS2", "WCREXUS2", "WCRRIUS2", "WCSSTUS1")
+
+
+def test_balance_adds_cushing_and_gulf_coast_crude():
+    # Ask Ray, 2026-12-10: Gulf Coast imports and runs show whether SPR sour
+    # barrels replaced imports or fed refineries; Cushing stocks show whether
+    # the effect reached the WTI delivery point. Same EIA route, same report.
+    assert BALANCE_SERIES[6:] == ("W_EPC0_SAX_YCUOK_MBBL", "WCESTP31", "WCEIMP32", "WCRRIP32")
+    result, _ = fetch_balance(balance_rows())
+    by_series = {record["series_id"]: record for record in result.records}
+
+    cushing = by_series["PET.W_EPC0_SAX_YCUOK_MBBL.W"]
+    assert cushing["record_id"] == "ev_PET_W_EPC0_SAX_YCUOK_MBBL_W_20261127_first_release"
+    assert (cushing["observation_type"], cushing["unit"], cushing["value"]) == ("stock", "thousand barrels", 25023)
+    assert cushing["geography"] == "Cushing, OK"
+
+    for code, kind, unit in (("WCESTP31", "stock", "thousand barrels"), ("WCEIMP32", "flow", "thousand b/d"),
+                             ("WCRRIP32", "flow", "thousand b/d")):
+        record = by_series[f"PET.{code}.W"]
+        assert (record["observation_type"], record["unit"], record["geography"]) == (kind, unit, "PADD 3")
+        assert record["published_at"] == "2026-12-02T15:30:00Z"
+    # National series keep geography US.
+    assert by_series["PET.WCESTUS1.W"]["geography"] == "US"
 
 
 def test_spr_stocks_come_in_the_balance_as_a_stock_in_thousand_barrels():
@@ -391,7 +417,7 @@ def test_spr_stocks_come_in_the_balance_as_a_stock_in_thousand_barrels():
     assert spr["value"] == 270458
 
 
-def test_one_week_of_the_balance_gives_five_valid_records():
+def test_one_week_of_the_balance_gives_one_valid_record_per_series():
     result, _ = fetch_balance(balance_rows())
     assert result.rejected == []
     assert result.open_issues == []
@@ -434,7 +460,7 @@ def test_balance_defaults_to_eight_weeks_so_spr_releases_have_a_baseline_week():
 def test_two_weeks_of_the_same_series_are_two_records():
     result, _ = fetch_balance(balance_rows("2026-11-27") + balance_rows("2026-11-20"))
     assert result.rejected == []
-    assert len(result.records) == 12
+    assert len(result.records) == 2 * len(BALANCE_SERIES)
     ids = {record["record_id"] for record in result.records}
     assert "ev_PET_WCESTUS1_W_20261120_first_release" in ids
 
@@ -443,14 +469,14 @@ def test_a_flow_in_the_wrong_unit_is_rejected_and_names_its_series():
     rows = balance_rows()
     rows[2] = {**rows[2], "units": "MBBL"}  # imports reported as a level, not per day
     result, _ = fetch_balance(rows)
-    assert len(result.records) == 5
+    assert len(result.records) == len(BALANCE_SERIES) - 1
     assert result.rejected == [{"period": "2026-11-27", "reason": "WCRIMUS2: unexpected unit: MBBL"}]
 
 
 def test_a_series_outside_the_balance_is_rejected():
     rows = balance_rows() + [{"period": "2026-11-27", "series": "WCRNTUS2", "value": "1982", "units": "MBBL/D"}]
     result, _ = fetch_balance(rows)
-    assert len(result.records) == 6
+    assert len(result.records) == len(BALANCE_SERIES)
     assert result.rejected == [{"period": "2026-11-27", "reason": "WCRNTUS2: series is not in the weekly balance"}]
 
 
@@ -576,7 +602,7 @@ def test_eia_evidence_joins_the_weekly_balance_and_spot_prices():
     assert "ev_PET_WCESTUS1_W_20261127_first_release" in ids
     assert "ev_PET_RWTC_D_20261201_first_release" in ids
     assert "ev_PET_M_EPC0_TVP_NUS_MBBLD_M_202609_first_release" in ids
-    assert len(result.records) == 9
+    assert len(result.records) == len(BALANCE_SERIES) + 3  # one week of the balance, two spot prices, one month
     assert result.rejected == []
 
 

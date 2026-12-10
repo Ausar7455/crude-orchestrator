@@ -22,14 +22,16 @@
     "unresolved_questions": {"type": "array", "items": {"type": "string"}},
     "spr_terms": {
       "type": "object",
-      "description": "For instrument spr_release: what kind of release, why, and when an exchange or loan comes back",
+      "description": "For instrument spr_release: what kind of release, why, when an exchange or loan comes back, and which grades and sites",
       "required": ["release_type", "authority", "earliest_return_month", "latest_return_month"],
       "additionalProperties": false,
       "properties": {
         "release_type": {"enum": ["sale", "exchange", "loan"]},
         "authority": {"enum": ["congressional_mandate", "emergency", "other", "unknown"]},
         "earliest_return_month": {"type": ["string", "null"], "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
-        "latest_return_month": {"type": ["string", "null"], "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"}
+        "latest_return_month": {"type": ["string", "null"], "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"},
+        "grades": {"type": ["array", "null"], "description": "Crude streams offered; null when unread", "items": {"enum": ["sweet", "sour"]}, "uniqueItems": true},
+        "sites": {"type": ["array", "null"], "description": "SPR sites offered; null when unread", "items": {"enum": ["Bayou Choctaw", "Big Hill", "Bryan Mound", "West Hackberry"]}, "uniqueItems": true}
       }
     },
     "history": {
