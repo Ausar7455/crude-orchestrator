@@ -194,3 +194,16 @@
   crude stocks, PET.WCESTUS1.W, which excludes the SPR.
 - Allowlist: massive_futures (api.massive.com), owner-approved 2026-12-10,
   review in security/reviews/massive_futures.md.
+- steward/eia.py fetch_monthly_crude_transfers: EIA's monthly "transfers to
+  crude oil supply" (crude side, PET.M_EPC0_TVP_NUS_MBBLD.M, thousand b/d), the
+  latest three months, fetched with the weekly balance. published_at is the
+  first fetch time.
+- core/calcs.py weekly_crude_balance: four new fields.
+  - adjustment_plus_transfers_kbd: the residual including the SPR, per day. It
+    equals the two lines that close EIA's weekly balance, transfers plus
+    adjustment (checked against Table 1 for the weeks ending 2026-11-20 and
+    2026-11-27).
+  - transfers_baseline_month and transfers_baseline_kbd: the latest monthly
+    transfers ending on or before the week.
+  - adjustment_estimate_kbd: the per-day residual minus that baseline, a rough
+    weekly adjustment.

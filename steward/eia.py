@@ -444,14 +444,146 @@ def fetch_eia_evidence(
     retrieved_at: datetime,
     get_json: Callable[[str], dict] | None = None,
 ) -> StewardResult:
-    """Everything `python -m run` takes from EIA: the weekly balance and daily spot prices."""
-    balance = fetch_weekly_crude_balance(api_key=api_key, retrieved_at=retrieved_at, get_json=get_json)
-    spot = fetch_daily_spot_prices(api_key=api_key, retrieved_at=retrieved_at, get_json=get_json)
+    """Everything `python -m run` takes from EIA: the weekly balance, daily spot
+    prices and monthly transfers to crude oil supply."""
+    parts = [
+        fetch_weekly_crude_balance(api_key=api_key, retrieved_at=retrieved_at, get_json=get_json),
+        fetch_daily_spot_prices(api_key=api_key, retrieved_at=retrieved_at, get_json=get_json),
+        fetch_monthly_crude_transfers(api_key=api_key, retrieved_at=retrieved_at, get_json=get_json),
+    ]
     return StewardResult(
-        records=balance.records + spot.records,
-        rejected=balance.rejected + spot.rejected,
-        open_issues=balance.open_issues + spot.open_issues,
+        records=[r for part in parts for r in part.records],
+        rejected=[r for part in parts for r in part.rejected],
+        open_issues=[i for part in parts for i in part.open_issues],
     )
+
+
+# --- Monthly transfers to crude oil supply ---------------------------------------
+#
+# EIA's weekly balance (Table 1 of the Weekly Petroleum Status Report) closes
+# with two lines its API does not carry weekly: "transfers to crude oil supply"
+# and the "adjustment". The monthly transfers, crude side, are in the API about
+# two months late; core/ uses the latest month as a baseline for the weekly
+# line. EIA's monthly schedule was not confirmed, so, as for spot prices,
+# published_at is the time we first fetched the value.
+
+TRANSFERS_ENDPOINT = "https://api.eia.gov/v2/petroleum/sum/snd/data/"
+TRANSFERS_SERIES = "M_EPC0_TVP_NUS_MBBLD"
+TRANSFERS_MONTHS = 3
+
+
+def transfers_source_url() -> str:
+    """Public address of the transfers request. Safe to store on a record."""
+    return _transfers_url(api_key=None, length=None)
+
+
+def fetch_monthly_crude_transfers(
+    *,
+    api_key: str,
+    retrieved_at: datetime,
+    get_json: Callable[[str], dict] | None = None,
+    months: int = TRANSFERS_MONTHS,
+) -> StewardResult:
+    """Download the latest months of US transfers to crude oil supply, thousand b/d."""
+    if not str(api_key).strip():
+        raise EiaError("EIA_API_KEY is missing")
+    if months < 1:
+        raise EiaError("months must be at least 1")
+    if retrieved_at.tzinfo is None:
+        raise ValueError("retrieved_at must be timezone-aware")
+
+    data = _data_rows(_read(_transfers_url(api_key=api_key, length=months), api_key, get_json))
+    if data is None:
+        return StewardResult(open_issues=["EIA transfers response was not a list of rows"])
+    if not data:
+        return StewardResult(open_issues=["EIA transfers returned no rows"])
+
+    result = StewardResult()
+    seen: set[str] = set()
+    for row in data:
+        record, rejection = _transfers_row_to_record(row, retrieved_at=retrieved_at, seen=seen)
+        if rejection is not None:
+            result.rejected.append(rejection)
+        else:
+            result.records.append(record)
+    return result
+
+
+def _transfers_row_to_record(
+    row: object, *, retrieved_at: datetime, seen: set[str]
+) -> tuple[dict | None, dict | None]:
+    if not isinstance(row, dict):
+        return None, {"period": None, "reason": "row is not an object"}
+    period_raw = row.get("period")
+    first_day = _parse_month(period_raw)
+    if first_day is None:
+        return None, {"period": period_raw, "reason": f"{TRANSFERS_SERIES}: period is not a YYYY-MM month"}
+    month = first_day.strftime("%Y-%m")
+
+    def refuse(reason: str) -> tuple[None, dict]:
+        return None, {"period": month, "reason": f"{TRANSFERS_SERIES}: {reason}"}
+
+    if row.get("series") != TRANSFERS_SERIES:
+        return refuse(f"series is not {TRANSFERS_SERIES}")
+    next_month = (first_day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    last_day = next_month - timedelta(days=1)
+    if last_day >= retrieved_at.astimezone(EASTERN).date():
+        return refuse("month is not over at retrieved_at")
+    if month in seen:
+        return refuse("duplicate period")
+    value = _parse_value(row.get("value"))
+    if value is None:
+        return refuse("missing value")
+    if row.get("units") != "MBBL/D":
+        return refuse(f"unexpected unit: {row.get('units')}")
+
+    seen.add(month)
+    record = {
+        "record_id": f"ev_PET_{TRANSFERS_SERIES}_M_{first_day.strftime('%Y%m')}_first_release",
+        "source": "EIA",
+        "source_url": transfers_source_url(),
+        "series_id": f"PET.{TRANSFERS_SERIES}.M",
+        "observation_type": "flow",
+        "value": value,
+        "unit": "thousand b/d",
+        "geography": "US",
+        "observation_period": {"start": first_day.isoformat(), "end": last_day.isoformat()},
+        "published_at": _iso_z(retrieved_at),
+        "retrieved_at": _iso_z(retrieved_at),
+        "vintage": "first_release",
+        "quality_flags": ["ok"],
+    }
+    _require_valid(record)
+    return record, None
+
+
+def _parse_month(raw: object) -> date | None:
+    """The first day of a "YYYY-MM" month, or None."""
+    if not isinstance(raw, str) or len(raw) != 7:
+        return None
+    try:
+        return datetime.strptime(raw, "%Y-%m").date()
+    except ValueError:
+        return None
+
+
+def _transfers_url(api_key: str | None, length: int | None) -> str:
+    pairs: list[tuple[str, str]] = [
+        ("frequency", "monthly"),
+        ("data[0]", "value"),
+        ("facets[series][]", TRANSFERS_SERIES),
+    ]
+    if length is not None:
+        pairs.extend(
+            [
+                ("sort[0][column]", "period"),
+                ("sort[0][direction]", "desc"),
+                ("length", str(length)),
+            ]
+        )
+    if api_key is not None:
+        pairs.append(("api_key", api_key))
+    return TRANSFERS_ENDPOINT + "?" + urlencode(pairs)
 
 
 def _spot_url(api_key: str | None, length: int | None) -> str:

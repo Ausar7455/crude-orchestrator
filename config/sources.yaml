@@ -11,7 +11,11 @@ p0_free_now:
                   PET.WCREXUS2.W exports, PET.WCRRIUS2.W refinery crude input,
                   PET.WCSSTUS1.W SPR stocks]  # steward/eia.py, route petroleum/sum/sndw
     fetched_now_daily: [PET.RWTC.D WTI Cushing spot, PET.RBRTE.D Brent spot]  # route petroleum/pri/spt; published_at = first fetch
-    # EIA's crude 'adjustment' is monthly only in the API (MCRUA_NUS_2, route petroleum/sum/snd); no weekly series.
+    fetched_now_monthly: [PET.M_EPC0_TVP_NUS_MBBLD.M transfers to crude oil supply]  # route petroleum/sum/snd; published_at = first fetch
+    # EIA's weekly balance closes with 'transfers to crude oil supply' and the crude 'adjustment'. Neither is in
+    # the API weekly (only in the Table 1 PDF on www.eia.gov, not allowlisted); the adjustment is monthly only
+    # (MCRUA_NUS_2). core/calcs.py: the residual including SPR, per day, equals the two together (checked
+    # against Table 1 for the weeks ending 2026-11-20 and 2026-11-27).
     cadence: weekly report Wed 10:30 ET (shifted on holidays); daily prices
     cost: free
   doe_spr_notices:
@@ -26,7 +30,7 @@ p0_free_now:
     access: Massive (formerly Polygon) Futures Basic, free, personal non-commercial use only;
             https://api.massive.com/futures/v1/aggs/{ticker}?resolution=1session , key in MASSIVE_API_KEY
     fetched_by: steward/futures.py  # allowlist id massive_futures, review security/reviews/massive_futures.md
-    cadence: daily; free plan about 8 hours delayed; 5 calls/minute (a run makes 4)
+    cadence: daily; free plan about 8 hours delayed; 5 calls/minute (a run makes 6 or 7, paced)
     published_at: first fetch time
     cost: free (data must not be shared or redistributed)
   weekly_estimates:
