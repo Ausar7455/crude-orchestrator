@@ -24,6 +24,12 @@ def test_the_mechanism_agent_has_the_spr_checklist():
         "refinery runs and imports",
         "spr_shortfall_change_<date>",
         "lasting delay",
+        "weeks_widening",
+        "not proof",
+        "required_pace_kbd",
+        "withdrawal capacity",
+        "later period",
+        "stocks alone cannot",
     ):
         assert phrase in text, phrase
 
