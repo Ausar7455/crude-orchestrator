@@ -118,3 +118,10 @@
   calc tool in this run, AGENTS.md rule 2). It quotes record values, leaves
   calculations empty unless core/ supplied a result, and keeps the contract
   short. Every agent is asked for compact JSON, so replies fit the token limit.
+- core/calcs.py: new weekly_crude_balance. From the EIA weekly records it
+  computes, per week, the flow balance (production + imports - exports -
+  refinery inputs, kb/d), the stock change that flow implies, the reported
+  stock change, and what the flows do not explain. Tests in
+  tests/test_crude_balance.py. The weekly runner sends these results to every
+  agent as `calculations`, and every agent is told to quote them and not to do
+  arithmetic (AGENTS.md rule 2).

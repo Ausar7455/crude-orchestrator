@@ -5,7 +5,7 @@ but only this code computes them. Change only with a passing test.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Iterable, Sequence
 
 GALLONS_PER_BARREL = 42
@@ -48,6 +48,64 @@ def balance_residual(
     """
     implied = production + imports - exports - refinery_inputs - other
     return implied - stock_change
+
+
+# EIA weekly series used in the US crude balance, and the unit each must carry.
+CRUDE_BALANCE_SERIES = {
+    "PET.WCESTUS1.W": ("stocks", "thousand barrels"),
+    "PET.WCRFPUS2.W": ("production", "thousand b/d"),
+    "PET.WCRIMUS2.W": ("imports", "thousand b/d"),
+    "PET.WCREXUS2.W": ("exports", "thousand b/d"),
+    "PET.WCRRIUS2.W": ("refinery_inputs", "thousand b/d"),
+}
+DAYS_PER_WEEK = 7
+
+
+def weekly_crude_balance(records: Iterable[dict]) -> list[dict]:
+    """The US commercial crude balance, one entry per week, oldest first.
+
+    For each week with production, imports, exports and refinery inputs, plus
+    commercial stocks for that week and the week before:
+      flow_balance_kbd          production + imports - exports - refinery inputs
+      implied_stock_change_kbbl seven days of that flow
+      reported_stock_change_kbbl stocks minus last week's stocks
+      unexplained_kbbl          reported minus implied (EIA's "adjustment" mostly)
+    A week with any piece missing is skipped. When a value was published more
+    than once, the latest published_at wins. Records of other series are ignored.
+    """
+    latest: dict[tuple[str, str], dict] = {}
+    for record in records:
+        known = CRUDE_BALANCE_SERIES.get(record.get("series_id"))
+        if known is None:
+            continue
+        kind, unit = known
+        if record.get("unit") != unit:
+            raise ValueError(f"{record.get('record_id')}: unit {record.get('unit')!r}, expected {unit!r}")
+        key = (kind, record["observation_period"]["end"])
+        if key not in latest or _parse(record["published_at"]) > _parse(latest[key]["published_at"]):
+            latest[key] = record
+
+    weeks = []
+    for week in sorted({end for kind, end in latest if kind == "stocks"}):
+        prior = (date.fromisoformat(week) - timedelta(days=DAYS_PER_WEEK)).isoformat()
+        needed = [(kind, week) for kind in ("stocks", "production", "imports", "exports", "refinery_inputs")]
+        needed.append(("stocks", prior))
+        if any(key not in latest for key in needed):
+            continue
+        value = {kind: latest[(kind, week)]["value"] for kind, _ in needed[:5]}
+        flow = value["production"] + value["imports"] - value["exports"] - value["refinery_inputs"]
+        reported = value["stocks"] - latest[("stocks", prior)]["value"]
+        implied = flow * DAYS_PER_WEEK
+        weeks.append({
+            "week_ending": week,
+            "flow_balance_kbd": flow,
+            "implied_stock_change_kbbl": implied,
+            "reported_stock_change_kbbl": reported,
+            # balance_residual gives implied minus reported; this is the other way round.
+            "unexplained_kbbl": -balance_residual(implied, 0, 0, 0, 0, reported),
+            "records": [latest[key]["record_id"] for key in needed],
+        })
+    return weeks
 
 
 def brier_score(probabilities: Sequence[float], outcomes: Sequence[int]) -> float:
