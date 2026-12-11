@@ -62,6 +62,7 @@ def excluded_weeks(
     *,
     statuses: tuple[str, ...] = ("confirmed",),
     as_of: date | None = None,
+    recovery_weeks: int | dict[str, int] | None = None,
 ) -> dict[str, list[str]]:
     """The weeks (by week-ending date) to leave out for one location.
 
@@ -70,7 +71,14 @@ def excluded_weeks(
     (uncertain ones are for a sensitivity check). An ongoing entry
     (restoration null) excludes every week from its start; `as_of` is needed
     to judge its length.
+    recovery_weeks is for sensitivity checks: one number of complete weeks
+    after restoration for every event, or a number per kind (kinds not listed
+    keep the severity rule). None (the default) is the severity rule: 2, or 4
+    if severe.
     """
+    tails = recovery_weeks.values() if isinstance(recovery_weeks, dict) else [recovery_weeks]
+    if any(tail is not None and tail < 0 for tail in tails):
+        raise ValueError("recovery_weeks cannot be negative")
     weeks = sorted(week_endings)
     out: dict[str, list[str]] = {}
     for entry in entries:
@@ -82,7 +90,7 @@ def excluded_weeks(
         restored = None if entry["restoration"] is None else date.fromisoformat(entry["restoration"])
         last = None  # first day of the last recovery week, by the calendar
         if restored is not None:
-            tail = SEVERE_RECOVERY_WEEKS if severe(entry, as_of=as_of) else RECOVERY_WEEKS
+            tail = _tail(entry, recovery_weeks, as_of)
             # The first complete week starts on the first Saturday after restoration.
             saturday = restored + timedelta(days=(SATURDAY - restored.weekday() - 1) % WEEK_DAYS + 1)
             last = saturday + timedelta(days=WEEK_DAYS * (tail - 1))
@@ -93,6 +101,14 @@ def excluded_weeks(
                 continue
             out.setdefault(week, []).append(entry["disruption_id"])
     return {week: out[week] for week in sorted(out)}
+
+
+def _tail(entry: dict, recovery_weeks, as_of: date | None) -> int:
+    if isinstance(recovery_weeks, dict):
+        recovery_weeks = recovery_weeks.get(entry["kind"])
+    if recovery_weeks is not None:
+        return recovery_weeks
+    return SEVERE_RECOVERY_WEEKS if severe(entry, as_of=as_of) else RECOVERY_WEEKS
 
 
 LOCATIONS = ("cushing", "gulf_coast")
@@ -120,11 +136,52 @@ def regional_exclusions(
     *,
     statuses: tuple[str, ...] = ("confirmed",),
     as_of: date | None = None,
+    recovery_weeks: int | dict[str, int] | None = None,
 ) -> dict[str, dict[str, list[str]]]:
     """excluded_weeks for Cushing and the Gulf Coast: {location: {week: [ids]}}."""
     entries = list(entries)
     weeks = list(week_endings)
     return {
-        location: excluded_weeks(entries, location, weeks, statuses=statuses, as_of=as_of)
+        location: excluded_weeks(entries, location, weeks, statuses=statuses, as_of=as_of,
+                                 recovery_weeks=recovery_weeks)
         for location in LOCATIONS
     }
+
+
+# Sensitivity checks (E2b-2d). Uniform recovery tails, shorter and longer than
+# the rule. Ask Ray, 2026-12-10 (ray_08889b2383): two weeks after an
+# offshore-only shut-in, four after a refinery or mixed outage, both counted
+# from when operations were restored. A port closure is not offshore-only, so
+# it gets four. A mixed storm has one entry per kind, so it gets the longer
+# tail through its refinery entry. Cushing kinds keep the severity rule: Ask
+# Ray (ray_498256a3af) advises the same 2 weeks (4 if severe) for pipelines
+# into and out of Cushing alike, again as a convention to test, not a finding.
+SENSITIVITY_TAILS = (1, 2, 4)
+RECOVERY_BY_KIND = {"upstream": 2, "refinery": 4, "port": 4}
+
+
+def sensitivity_exclusions(
+    entries: Iterable[dict], week_endings: Iterable[str], *, as_of: date | None = None,
+) -> dict[str, dict[str, dict[str, list[str]]]]:
+    """Exclusions under each sensitivity scenario: {name: {location: {week: [ids]}}}.
+
+      confirmed                the rule itself (confirmed entries, severity tail)
+      confirmed_and_uncertain  the rule, also counting entries not yet checked
+      tail_1w, tail_2w, tail_4w  confirmed entries, every event that many weeks
+      by_kind                  confirmed entries, RECOVERY_BY_KIND tails
+      landfall_storms          confirmed entries for a named storm that made
+                               landfall (storm_landfall true) only
+    """
+    entries = list(entries)
+    weeks = list(week_endings)
+    both = ("confirmed", "uncertain")
+    out = {
+        "confirmed": regional_exclusions(entries, weeks, as_of=as_of),
+        "confirmed_and_uncertain": regional_exclusions(entries, weeks, statuses=both, as_of=as_of),
+    }
+    for tail in SENSITIVITY_TAILS:
+        out[f"tail_{tail}w"] = regional_exclusions(entries, weeks, as_of=as_of, recovery_weeks=tail)
+    out["by_kind"] = regional_exclusions(entries, weeks, as_of=as_of, recovery_weeks=RECOVERY_BY_KIND)
+    storms = [entry for entry in entries if entry.get("storm_landfall") is True]
+    out["landfall_storms"] = regional_exclusions(storms, weeks, as_of=as_of)
+    return out

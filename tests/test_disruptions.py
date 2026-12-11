@@ -18,7 +18,9 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
-from core.disruptions import entries_as_of, excluded_weeks, qualifies, regional_exclusions, severe
+from core.disruptions import (
+    entries_as_of, excluded_weeks, qualifies, regional_exclusions, sensitivity_exclusions, severe,
+)
 from steward.regional_disruptions import load_regional_disruptions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -241,3 +243,51 @@ def test_exclusions_come_per_location():
     assert result["gulf_coast"] == excluded_weeks(entries, "gulf_coast", weeks)
     assert result["cushing"] == excluded_weeks(entries, "cushing", weeks)
     assert regional_exclusions([entry(status="uncertain")], weeks) == {"cushing": {}, "gulf_coast": {}}
+
+
+# --- E2b-2d: sensitivity ---------------------------------------------------
+# Ask Ray, 2026-12-10 (ray_08889b2383): two weeks after an offshore-only
+# shut-in, four after a refinery or mixed outage, counted from when operations
+# were restored; these are conventions, so test shorter and longer tails.
+
+def test_one_recovery_tail_can_replace_the_severity_rule():
+    weeks = fridays("2021-08-20", 9)
+    assert sorted(excluded_weeks([entry()], "gulf_coast", weeks, recovery_weeks=0)) == ["2021-09-03"]
+    assert sorted(excluded_weeks([entry()], "gulf_coast", weeks, recovery_weeks=1)) == ["2021-09-03", "2021-09-10"]
+    assert len(excluded_weeks([entry()], "gulf_coast", weeks, recovery_weeks=4)) == 5
+    # A severe event follows the tail it is given too.
+    assert len(excluded_weeks([entry(capacity_lost_pct=25)], "gulf_coast", weeks, recovery_weeks=2)) == 3
+    with pytest.raises(ValueError):
+        excluded_weeks([entry()], "gulf_coast", weeks, recovery_weeks=-1)
+
+
+def test_a_tail_can_depend_on_the_kind_of_outage():
+    weeks = fridays("2021-08-20", 9)
+    by_kind = {"upstream": 2, "refinery": 4}
+    offshore = entry(kind="upstream", capacity_lost_pct=25)  # severe, but offshore: 2 weeks
+    assert len(excluded_weeks([offshore], "gulf_coast", weeks, recovery_weeks=by_kind)) == 3
+    assert len(excluded_weeks([entry()], "gulf_coast", weeks, recovery_weeks=by_kind)) == 5
+    port = entry(kind="port")  # not listed: the severity rule (not severe, 2 weeks)
+    assert len(excluded_weeks([port], "gulf_coast", weeks, recovery_weeks=by_kind)) == 3
+
+
+def test_sensitivity_scenarios_are_named_and_fixed():
+    weeks = fridays("2021-08-20", 9)
+    entries = [
+        entry(),
+        entry(disruption_id="dis_2021_002", kind="upstream", capacity_lost_pct=25, storm_landfall=True),
+        entry(disruption_id="dis_2021_003", status="uncertain", start="2021-10-04", restoration="2021-10-06"),
+    ]
+    out = sensitivity_exclusions(entries, weeks)
+    assert list(out) == ["confirmed", "confirmed_and_uncertain", "tail_1w", "tail_2w", "tail_4w",
+                         "by_kind", "landfall_storms"]
+    assert out["confirmed"] == regional_exclusions(entries, weeks)
+    assert "2021-10-08" in out["confirmed_and_uncertain"]["gulf_coast"]
+    assert "2021-10-08" not in out["confirmed"]["gulf_coast"]
+    assert sorted(out["tail_1w"]["gulf_coast"]) == ["2021-09-03", "2021-09-10"]
+    # By kind: the refinery entry keeps 4 weeks, so the union runs to 10-01.
+    assert max(out["by_kind"]["gulf_coast"]) == "2021-10-01"
+    # Only the storm that made landfall, and only its weeks.
+    landfall = out["landfall_storms"]["gulf_coast"]
+    assert all(ids == ["dis_2021_002"] for ids in landfall.values())
+    assert out["landfall_storms"]["cushing"] == {}

@@ -941,3 +941,23 @@ def test_the_shipped_ledger_is_read_by_default(tmp_path):
 
     calcs = {c["name"]: c for c in user_data(client.calls[0])["calculations"]}
     assert calcs["regional_disruption_check_2026-12-04"]["result"]["ledger"]["rejected"] == 0
+
+
+def test_agents_receive_the_disruption_sensitivity(tmp_path):
+    fridays = _fridays("2026-12-04", 60)
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(fridays[:-2], "latest_at_retrieval") + _regional_weeks(fridays[-2:], "first_release"):
+            store.append_evidence(record)
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW,
+                   question=QUESTION, disruptions_path=_ledger(tmp_path))
+
+    calcs = {c["name"]: c for c in user_data(client.calls[0])["calculations"]}
+    calc = calcs["regional_disruption_sensitivity_2026-12-04"]
+    assert calc["code_ref"] == "core.calcs.regional_disruption_sensitivity"
+    scenarios = calc["result"]["scenarios"]
+    assert {"all_weeks", "confirmed", "confirmed_and_uncertain", "by_kind"} <= set(scenarios)
+    assert scenarios["confirmed"]["excluded_weeks"] == {"cushing": 0, "gulf_coast": 3}
+    assert scenarios["confirmed_and_uncertain"]["same_as"] == "confirmed"  # no uncertain entries
+    assert scenarios["landfall_storms"]["same_as"] == "all_weeks"  # no storm in this ledger
+    assert len(calc["records"]) < 20

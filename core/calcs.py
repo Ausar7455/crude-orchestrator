@@ -671,6 +671,103 @@ def regional_disruption_check(
     return out
 
 
+def regional_disruption_sensitivity(
+    records: Iterable[dict], scenarios: dict, *, years: tuple[int, ...] = SEASONAL_YEARS,
+    min_weeks: int = BACKTEST_MIN_WEEKS,
+) -> dict | None:
+    """How much the seasonal answer depends on how disruptions are defined.
+
+    `scenarios` is {name: {location: {week_ending: [ids]}}}, e.g. from
+    core.disruptions.sensitivity_exclusions. "all_weeks" (nothing removed) comes
+    first. Per scenario: excluded_weeks (count per location) and same_as, the
+    earlier scenario with exactly the same weeks removed (its figures are not
+    repeated), or None. A scenario of its own also gives:
+      seasonal   deviation_in_stdevs of the latest week, per metric and span
+      chosen     the backtest's pick per metric, e.g. "10y median", or None
+      surprise   the chosen 3- and 4-week cumulative surprise per stock metric
+    sensitive lists the figures that move a lot across scenarios:
+      "seasonal <metric> <span>" when deviation_in_stdevs ranges over at least
+      DISRUPTION_GAP_STDEVS; "surprise <metric> <n>w" when the chosen surprise
+      ranges over at least DISRUPTION_GAP_STDEVS of the smallest weekly stdev
+      among the scenarios (at each one's chosen span) times the square root of n.
+    Cites the latest week. None without a regional week.
+    """
+    rows = weekly_regional_crude(records)
+    if not rows:
+        return None
+    named = {"all_weeks": None}
+    for name, excluded in scenarios.items():
+        named[name] = _checked_exclusions(excluded)
+
+    out: dict = {}
+    seen: dict = {}  # frozen exclusion weeks -> first scenario name
+    stdevs: dict = {}  # name -> {metric: weekly stdev at the chosen span}
+    for name, excluded in named.items():
+        key = None if excluded is None or not any(excluded.values()) else tuple(
+            (location, tuple(sorted(excluded[location]))) for location in DISRUPTION_LOCATIONS
+        )
+        counts = _excluded_counts(excluded) if excluded is not None else {loc: 0 for loc in DISRUPTION_LOCATIONS}
+        if key in seen:
+            out[name] = {"excluded_weeks": counts, "same_as": seen[key]}
+            continue
+        seen[key] = name
+        seasonal = regional_seasonal(records, years=years, excluded=excluded)
+        backtest = regional_seasonal_backtest(records, years=years, min_weeks=min_weeks, excluded=excluded)
+        surprise = regional_seasonal_surprise(records, years=years, backtest=backtest, excluded=excluded)
+        chosen = {metric: backtest["metrics"][metric]["chosen"] for metric in SEASONAL_METRICS}
+        out[name] = {
+            "excluded_weeks": counts,
+            "same_as": None,
+            "seasonal": {
+                metric: {f"{span}y": seasonal["metrics"][metric]["baselines"][f"{span}y"]["deviation_in_stdevs"]
+                         for span in years}
+                for metric in SEASONAL_METRICS
+            },
+            "chosen": {metric: None if pick is None else f"{pick['span']} {pick['estimator']}"
+                       for metric, pick in chosen.items()},
+            "surprise": {
+                metric: {f"{count}w": None if surprise["metrics"][metric]["chosen"] is None
+                         else surprise["metrics"][metric]["chosen"][f"{count}w"] for count in SURPRISE_WEEKS}
+                for metric in SURPRISE_METRICS
+            },
+        }
+        stdevs[name] = {
+            metric: None if chosen[metric] is None
+            else seasonal["metrics"][metric]["baselines"][chosen[metric]["span"]]["stdev"]
+            for metric in SURPRISE_METRICS
+        }
+
+    own = [entry for entry in out.values() if entry["same_as"] is None]
+    sensitive = []
+    for metric in SEASONAL_METRICS:
+        for span in years:
+            values = [e["seasonal"][metric][f"{span}y"] for e in own]
+            spread = _spread(values)
+            if spread is not None and spread > 0 and spread >= DISRUPTION_GAP_STDEVS:
+                sensitive.append(f"seasonal {metric} {span}y")
+    for metric in SURPRISE_METRICS:
+        scales = [s[metric] for s in stdevs.values() if s[metric] is not None]
+        for count in SURPRISE_WEEKS:
+            spread = _spread([e["surprise"][metric][f"{count}w"] for e in own])
+            if spread is None or not scales:
+                continue
+            if _large_gap(spread, min(scales) * math.sqrt(count)):
+                sensitive.append(f"surprise {metric} {count}w")
+
+    return {
+        "week_ending": rows[-1]["week_ending"],
+        "scenarios": out,
+        "sensitive": sensitive,
+        "records": list(rows[-1]["records"]),
+    }
+
+
+def _spread(values: list):
+    """Largest minus smallest of the known values; None with fewer than two."""
+    known = [v for v in values if v is not None]
+    return max(known) - min(known) if len(known) >= 2 else None
+
+
 def _large_gap(gap, scale):
     if gap is None or scale is None:
         return None
