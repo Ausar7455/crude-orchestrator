@@ -28,6 +28,7 @@ from core.calcs import (
     daily_brent_wti_spread,
     daily_cl_curve,
     regional_disruption_check,
+    regional_disruption_sensitivity,
     regional_seasonal,
     regional_seasonal_backtest,
     regional_seasonal_surprise,
@@ -42,7 +43,7 @@ from core.calcs import (
     weekly_regional_crude,
     weekly_stock_surprise,
 )
-from core.disruptions import entries_as_of, regional_exclusions
+from core.disruptions import entries_as_of, regional_exclusions, sensitivity_exclusions
 from core.gates import citation_problems, decision_without_gap, has_expectations_gap
 from steward.eia import HISTORY_VINTAGE
 from steward.regional_disruptions import DisruptionResult, load_regional_disruptions
@@ -562,7 +563,8 @@ def _ask(client, spec: AgentSpec, payload: dict):
 
 
 def _disruption_check(records: list[dict], disruptions: DisruptionResult, as_of: datetime) -> list[dict]:
-    """regional_disruption_check with the ledger as it stood at as_of (confirmed entries only)."""
+    """regional_disruption_check (confirmed entries only) and regional_disruption_sensitivity,
+    with the ledger as it stood at as_of."""
     day = as_of.astimezone(timezone.utc).date()
     entries = entries_as_of(disruptions.entries, day)
     weeks = [row["week_ending"] for row in weekly_regional_crude(records)]
@@ -574,11 +576,17 @@ def _disruption_check(records: list[dict], disruptions: DisruptionResult, as_of:
         "uncertain": sum(1 for e in entries if e["status"] == "uncertain"),
         "rejected": len(disruptions.rejected),
     }
+    sensitivity = regional_disruption_sensitivity(records, sensitivity_exclusions(entries, weeks, as_of=day))
     return [{
         "name": f"regional_disruption_check_{check['week_ending']}",
         "code_ref": "core.calcs.regional_disruption_check",
         "result": {"ledger": ledger, **{key: value for key, value in check.items() if key != "records"}},
         "records": check["records"],
+    }, {
+        "name": f"regional_disruption_sensitivity_{sensitivity['week_ending']}",
+        "code_ref": "core.calcs.regional_disruption_sensitivity",
+        "result": {key: value for key, value in sensitivity.items() if key != "records"},
+        "records": sensitivity["records"],
     }]
 
 

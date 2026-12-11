@@ -68,7 +68,14 @@ Rules:
   sensitive to disruptions and lean on the removed version for what is normal.
   When its seasonal field is null nothing was removed, so the baselines still
   include disrupted weeks; say so if a past hurricane could matter. A disruption
-  touching the latest week (latest_week) is a real event, not noise. A
+  touching the latest week (latest_week) is a real event, not noise.
+  regional_disruption_sensitivity_<date> repeats the key figures under other
+  fixed definitions (unchecked entries, recovery tails of 1, 2 or 4 weeks,
+  tails by outage kind, landfall storms only). When sensitive lists a figure,
+  say the conclusion depends on how disruptions are defined; quote the range
+  and never pick the scenario that best suits the thesis. A weekly change back
+  to normal does not mean the stock level is back on its seasonal path: a
+  deficit or surplus from an outage can last until other flows offset it. A
   continued Cushing draw does not prove there was no effect. Check an M1-M2 move
   against M2-M3 in cl_curve_<date>; spreads can move on expected flows before
   stocks do. Gulf Coast sour differentials, regional exports, coast-versus-Cushing

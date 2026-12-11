@@ -416,3 +416,18 @@
   any rejected entry in open_issues without stopping. No schema change.
 - agents/03-mechanism-crude.md: quote both versions and lean on the removed one
   when large_gaps lists a figure; a disruption in the latest week is real.
+- E2b-2d, disruption sensitivity (Ask Ray ray_08889b2383). core/disruptions.py
+  excluded_weeks and regional_exclusions take an optional recovery_weeks (one
+  tail for every event, or one per kind; default unchanged: 2, or 4 if severe).
+  New sensitivity_exclusions with tests builds fixed scenarios: confirmed,
+  confirmed_and_uncertain, tail_1w/2w/4w, by_kind (upstream 2 weeks; refinery
+  and port 4; Cushing keeps the severity rule) and landfall_storms.
+  core/calcs.py regional_disruption_sensitivity with tests: per scenario the
+  latest deviation_in_stdevs, the backtest pick and the chosen 3- and 4-week
+  surprise; a scenario that removes the same weeks as an earlier one only
+  names it (same_as); `sensitive` lists figures that move by at least half a
+  seasonal stdev across scenarios. Listed in the weekly run as
+  regional_disruption_sensitivity_<date>. No schema change.
+- agents/03-mechanism-crude.md: when sensitive lists a figure, quote the range
+  and never pick the scenario that suits the thesis; a normal weekly change
+  does not mean the stock level is back on its seasonal path.

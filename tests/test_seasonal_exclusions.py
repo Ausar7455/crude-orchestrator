@@ -15,6 +15,7 @@ import pytest
 
 from core.calcs import (
     regional_disruption_check,
+    regional_disruption_sensitivity,
     regional_seasonal,
     regional_seasonal_backtest,
     regional_seasonal_surprise,
@@ -153,3 +154,42 @@ def test_the_check_with_nothing_excluded_is_short():
     assert check["seasonal"] is None and check["backtest"] is None and check["surprise"] is None
     assert check["large_gaps"] == []
     assert regional_disruption_check([], NONE) is None
+
+
+# --- E2b-2d: sensitivity ---------------------------------------------------
+
+def test_sensitivity_shows_each_scenario_and_lists_what_moves():
+    bumps = (date(2025, 11, 21), date(2025, 11, 28), date(2025, 12, 5))
+    records = history(TARGET, 2, padd3_bumps(*bumps))
+    removed = {"gulf_coast": {day.isoformat(): ["dis_2025_001"] for day in bumps}}
+    scenarios = {"nothing": NONE, "storms": removed, "same_storms": removed}
+    result = regional_disruption_sensitivity(records, scenarios, years=(1,), min_weeks=1)
+    assert result["week_ending"] == TARGET.isoformat()
+    names = result["scenarios"]
+    assert list(names) == ["all_weeks", "nothing", "storms", "same_storms"]
+    # A scenario with nothing to remove, or the same weeks, is not repeated.
+    assert names["nothing"] == {"excluded_weeks": {"cushing": 0, "gulf_coast": 0}, "same_as": "all_weeks"}
+    assert names["same_storms"]["same_as"] == "storms"
+    assert "surprise" not in names["same_storms"]
+
+    every = regional_seasonal(records, years=(1,))
+    assert names["all_weeks"]["seasonal"]["padd3_change_kbbl"]["1y"] == \
+        every["metrics"]["padd3_change_kbbl"]["baselines"]["1y"]["deviation_in_stdevs"]
+    storms = names["storms"]
+    assert storms["same_as"] is None
+    assert storms["excluded_weeks"] == {"cushing": 0, "gulf_coast": 3}
+    assert storms["chosen"]["padd3_change_kbbl"] == "1y mean"
+    assert storms["surprise"]["padd3_change_kbbl"]["4w"] == 0
+
+    assert "surprise padd3_change_kbbl 4w" in result["sensitive"]
+    assert not any("cushing" in figure for figure in result["sensitive"])
+    assert len(result["records"]) < 20
+
+
+def test_sensitivity_with_every_scenario_empty_is_short():
+    records = history(TARGET, 1, imports_spike)
+    result = regional_disruption_sensitivity(records, {"confirmed": NONE}, years=(1,))
+    assert list(result["scenarios"]) == ["all_weeks", "confirmed"]
+    assert result["scenarios"]["confirmed"]["same_as"] == "all_weeks"
+    assert result["sensitive"] == []
+    assert regional_disruption_sensitivity([], {"confirmed": NONE}) is None

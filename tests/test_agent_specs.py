@@ -117,6 +117,10 @@ def test_the_mechanism_agent_ranks_where_the_barrels_were_offset():
         "regional_disruption_check",
         "disruptions removed",
         "large_gaps",
+        "regional_disruption_sensitivity",
+        "depends on how disruptions are defined",
+        "never pick the scenario",
+        "stock level",
     ):
         assert phrase in text, phrase
 
