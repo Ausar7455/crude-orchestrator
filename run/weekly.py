@@ -27,6 +27,7 @@ from core.calcs import (
     brier_score,
     daily_brent_wti_spread,
     daily_cl_curve,
+    regional_disruption_check,
     regional_seasonal,
     regional_seasonal_backtest,
     regional_seasonal_surprise,
@@ -41,8 +42,10 @@ from core.calcs import (
     weekly_regional_crude,
     weekly_stock_surprise,
 )
+from core.disruptions import entries_as_of, regional_exclusions
 from core.gates import citation_problems, decision_without_gap, has_expectations_gap
 from steward.eia import HISTORY_VINTAGE
+from steward.regional_disruptions import DisruptionResult, load_regional_disruptions
 from store import StoreError
 
 SPEC_VERSION = "2026.12.1"
@@ -54,6 +57,7 @@ REGIONAL_CALC_WEEKS = 8
 _ROOT = Path(__file__).resolve().parents[1]
 _AGENTS = _ROOT / "agents"
 _CONTRACTS = _ROOT / "contracts"
+DISRUPTIONS_PATH = _ROOT / "config" / "regional_disruptions.yaml"
 
 # The spec files say "claude-opus" for the judge. These are the API ids.
 # The challenger uses a different model from the mechanism specialist.
@@ -148,11 +152,14 @@ def weekly_run(
     track: str = "swing",
     resolutions: dict[str, int] | None = None,
     rejected_path: Path | str | None = None,
+    disruptions_path: Path | str = DISRUPTIONS_PATH,
 ) -> WeeklyRun:
     """Run one week of research and return the messages, decision, and any logged forecast id.
 
     When rejected_path is given, every model reply the run refuses is added to
     that file as one JSON line, exactly as the model sent it, with the reasons.
+    disruptions_path is the regional disruption ledger; an entry it refuses is
+    noted in open_issues and the run goes on without it.
     """
     if as_of.tzinfo is None or now.tzinfo is None:
         raise ValueError("as_of and now must be timezone-aware")
@@ -165,6 +172,9 @@ def weekly_run(
     events = events_as_of(store.events(), as_of)
     messages: list[dict] = []
     issues: list[str] = []
+    disruptions = load_regional_disruptions(disruptions_path)
+    for row in disruptions.rejected:
+        issues.append(f"Disruption ledger entry {row['disruption']} was left out: {row['reason']}")
 
     def add(sender: AgentSpec, to_agent: str, payload_type: str, payload: dict) -> dict:
         message = {
@@ -233,6 +243,7 @@ def weekly_run(
             as_of=as_of,
             issues=issues,
             reject=reject,
+            disruptions=disruptions,
         )
 
     _score(
@@ -252,7 +263,9 @@ def agent_evidence(records: list[dict]) -> list[dict]:
     return [record for record in records if record.get("vintage") != HISTORY_VINTAGE]
 
 
-def _research(*, add, client, store, records, evidence, events, question, track, as_of, issues, reject) -> tuple[str, str | None]:
+def _research(
+    *, add, client, store, records, evidence, events, question, track, as_of, issues, reject, disruptions,
+) -> tuple[str, str | None]:
     orchestrator = load_agent("orchestrator")
     mechanism = load_agent("mechanism-crude")
     expectations_agent = load_agent("expectations")
@@ -263,7 +276,7 @@ def _research(*, add, client, store, records, evidence, events, question, track,
         "as_of": _iso_z(as_of),
         "evidence": evidence,
         "events": events,
-        "calculations": _calculations(records, events),
+        "calculations": _calculations(records, events, disruptions=disruptions, as_of=as_of),
     }
 
     def refuse(spec: AgentSpec, errors: list[str], reply, *, gate_1: str) -> tuple[str, None]:
@@ -548,8 +561,36 @@ def _ask(client, spec: AgentSpec, payload: dict):
         return AgentReplyError(f"{spec.name} call failed: {exc}")
 
 
-def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
-    """Numbers computed by core/ for the agents to quote, never to recompute."""
+def _disruption_check(records: list[dict], disruptions: DisruptionResult, as_of: datetime) -> list[dict]:
+    """regional_disruption_check with the ledger as it stood at as_of (confirmed entries only)."""
+    day = as_of.astimezone(timezone.utc).date()
+    entries = entries_as_of(disruptions.entries, day)
+    weeks = [row["week_ending"] for row in weekly_regional_crude(records)]
+    check = regional_disruption_check(records, regional_exclusions(entries, weeks, as_of=day))
+    if check is None:
+        return []
+    ledger = {
+        "confirmed": sum(1 for e in entries if e["status"] == "confirmed"),
+        "uncertain": sum(1 for e in entries if e["status"] == "uncertain"),
+        "rejected": len(disruptions.rejected),
+    }
+    return [{
+        "name": f"regional_disruption_check_{check['week_ending']}",
+        "code_ref": "core.calcs.regional_disruption_check",
+        "result": {"ledger": ledger, **{key: value for key, value in check.items() if key != "records"}},
+        "records": check["records"],
+    }]
+
+
+def _calculations(
+    records: list[dict], events: list[dict] = (), *, disruptions: DisruptionResult | None = None,
+    as_of: datetime | None = None,
+) -> list[dict]:
+    """Numbers computed by core/ for the agents to quote, never to recompute.
+
+    With the disruption ledger (and as_of), adds regional_disruption_check:
+    the seasonal figures with confirmed disruptions removed, beside all weeks.
+    """
     out = []
     for week in weekly_crude_balance(records):
         result = {key: value for key, value in week.items() if key != "records"}
@@ -589,6 +630,8 @@ def _calculations(records: list[dict], events: list[dict] = ()) -> list[dict]:
             "result": {key: value for key, value in surprise.items() if key != "records"},
             "records": surprise["records"],
         })
+    if disruptions is not None and as_of is not None:
+        out += _disruption_check(records, disruptions, as_of)
     for day in daily_brent_wti_spread(records):
         out.append({
             "name": f"brent_wti_spread_{day['date']}",

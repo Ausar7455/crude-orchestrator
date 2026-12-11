@@ -61,7 +61,14 @@ Rules:
   tested). regional_surprise_week_ending_<date> sums actual minus seasonal
   expected weekly stock changes over the last 3 and 4 weeks for Cushing and
   PADD 3: quote its figures (chosen first) and never add up weeks yourself. It is
-  a surprise against the season, not against analyst expectations. A
+  a surprise against the season, not against analyst expectations.
+  regional_disruption_check_<date> repeats these with disruptions removed
+  (hurricanes and outages the owner confirmed, under fixed rules) beside all
+  weeks. Quote both; when large_gaps lists a figure, say the baseline is
+  sensitive to disruptions and lean on the removed version for what is normal.
+  When its seasonal field is null nothing was removed, so the baselines still
+  include disrupted weeks; say so if a past hurricane could matter. A disruption
+  touching the latest week (latest_week) is a real event, not noise. A
   continued Cushing draw does not prove there was no effect. Check an M1-M2 move
   against M2-M3 in cl_curve_<date>; spreads can move on expected flows before
   stocks do. Gulf Coast sour differentials, regional exports, coast-versus-Cushing

@@ -891,3 +891,53 @@ def test_agents_receive_the_seasonal_backtest_and_surprise(tmp_path):
         assert surprise["code_ref"] == "core.calcs.regional_seasonal_surprise"
         assert set(surprise["result"]["metrics"]) == {"cushing_change_kbbl", "padd3_change_kbbl"}
         assert len(surprise["records"]) < 40  # the four weeks summed
+
+
+def _ledger(tmp_path):
+    import yaml
+
+    good = {
+        "disruption_id": "dis_2025_001", "title": "Test outage", "location": "gulf_coast",
+        "kind": "refinery", "capacity_lost_pct": 10, "denominator": "PADD 3 capacity",
+        "start": "2025-11-24", "restoration": "2025-11-27",
+        "evidence_urls": ["https://www.eia.gov/"], "status": "confirmed",
+    }
+    bad = dict(good, disruption_id="dis_2025_002", kind="rail")
+    path = tmp_path / "regional_disruptions.yaml"
+    path.write_text(yaml.safe_dump({"disruptions": [good, bad]}), encoding="utf-8")
+    return path
+
+
+def test_agents_receive_the_disruption_check_from_the_ledger(tmp_path):
+    fridays = _fridays("2026-12-04", 60)
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(fridays[:-2], "latest_at_retrieval") + _regional_weeks(fridays[-2:], "first_release"):
+            store.append_evidence(record)
+        result = weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW,
+                            question=QUESTION, disruptions_path=_ledger(tmp_path))
+
+    # The rejected entry is reported, and the run still went on.
+    assert any("dis_2025_002" in issue for issue in result.open_issues)
+    assert client.calls
+    for call in client.calls:
+        calcs = {c["name"]: c for c in user_data(call)["calculations"]}
+        check = calcs["regional_disruption_check_2026-12-04"]
+        assert check["code_ref"] == "core.calcs.regional_disruption_check"
+        assert check["result"]["ledger"] == {"confirmed": 1, "uncertain": 0, "rejected": 1}
+        # The week it touched plus two complete weeks after restoration.
+        assert check["result"]["excluded_weeks"] == {"cushing": 0, "gulf_coast": 3}
+        assert check["result"]["seasonal"] is not None
+        assert len(check["records"]) < 20
+
+
+def test_the_shipped_ledger_is_read_by_default(tmp_path):
+    fridays = _fridays("2026-12-04", 60)
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(fridays[:-2], "latest_at_retrieval") + _regional_weeks(fridays[-2:], "first_release"):
+            store.append_evidence(record)
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW, question=QUESTION)
+
+    calcs = {c["name"]: c for c in user_data(client.calls[0])["calculations"]}
+    assert calcs["regional_disruption_check_2026-12-04"]["result"]["ledger"]["rejected"] == 0

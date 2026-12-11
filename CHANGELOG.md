@@ -399,3 +399,20 @@
   Barry, Marco/Laura, Delta, Ida, Francine, Helene) and Keystone outages into
   Cushing (2017, 2019, 2022, 2025). Each entry's notes say which figures are
   estimates. No code change.
+- E2b-2b, disruptions leave the seasonal baseline (Ask Ray ray_080a131fb7).
+  core/calcs.py regional_seasonal, regional_seasonal_backtest and
+  regional_seasonal_surprise take an optional `excluded` ({location: {week:
+  [ids]}}): Cushing figures drop Cushing weeks, PADD 3 figures drop Gulf Coast
+  weeks, and a four-week figure drops out if any of its four weeks is
+  excluded. The latest actual and the weeks summed are never dropped; they are
+  named instead. The backtest also skips disrupted targets, so it measures
+  accuracy in normal operations. Without `excluded` the results are unchanged.
+  New regional_disruption_check puts both versions side by side and flags
+  large gaps (at least half a seasonal stdev of the removed version).
+  core/disruptions.py adds entries_as_of (no later knowledge: an event not yet
+  started is left out, one restored later counts as ongoing) and
+  regional_exclusions. The weekly run reads config/regional_disruptions.yaml
+  (confirmed entries only), lists regional_disruption_check_<date>, and notes
+  any rejected entry in open_issues without stopping. No schema change.
+- agents/03-mechanism-crude.md: quote both versions and lean on the removed one
+  when large_gaps lists a figure; a disruption in the latest week is real.
