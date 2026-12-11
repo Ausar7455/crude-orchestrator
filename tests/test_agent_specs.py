@@ -152,3 +152,19 @@ def test_the_challenger_checks_the_direction_after_expiry():
     text = flat("challenger")
     for phrase in ("catch-up into the front month", "refills stocks"):
         assert phrase in text, phrase
+
+
+def test_the_mechanism_agent_reads_the_year_end_draw_against_its_season():
+    # E2c, Ask Ray ray_d18c792ec3: the late-November to December 31 Gulf Coast
+    # draw is tax-driven and expected; read the deviation, not the headline.
+    text = flat("mechanism-crude")
+    for phrase in (
+        "regional_year_end",
+        "tax",
+        "deviation from the median",
+        "not the headline draw",
+        "ownership",
+        "january rebuild",
+        "never sum weeks yourself",
+    ):
+        assert phrase in text, phrase

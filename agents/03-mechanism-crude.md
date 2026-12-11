@@ -76,7 +76,17 @@ Rules:
   and never pick the scenario that best suits the thesis. A weekly change back
   to normal does not mean the stock level is back on its seasonal path: a
   deficit or surplus from an outage can last until other flows offset it. A
-  continued Cushing draw does not prove there was no effect. Check an M1-M2 move
+  continued Cushing draw does not prove there was no effect. From late November
+  to the end of January, regional_year_end_<date> follows PADD 3 (and Cushing
+  for contrast) from a fixed start five weeks before the year-end week, against
+  the same weeks of prior seasons (median, min, max; confirmed disruptions
+  removed). Gulf Coast stocks usually draw into December 31, partly for
+  year-end inventory taxes, and rebuild in January. That draw is expected: read
+  the deviation from the median and position (inside or outside the prior
+  range), not the headline draw, and
+  quote the path and the January rebuild as given; never sum weeks yourself. A
+  change of ownership alone (a sale or transfer of barrels) does not cut PADD 3
+  stocks. Check an M1-M2 move
   against M2-M3 in cl_curve_<date>; spreads can move on expected flows before
   stocks do. Gulf Coast sour differentials, regional exports, coast-versus-Cushing
   spreads and pipeline flows are not in the data: list them under

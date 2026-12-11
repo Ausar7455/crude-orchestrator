@@ -431,3 +431,20 @@
 - agents/03-mechanism-crude.md: when sensitive lists a figure, quote the range
   and never pick the scenario that suits the thesis; a normal weekly change
   does not mean the stock level is back on its seasonal path.
+- E2c, year-end window (Ask Ray ray_d18c792ec3). core/calcs.py
+  regional_year_end with tests: from late November to four weeks into January,
+  PADD 3 and Cushing stock change since a fixed start (the Friday five weeks
+  before the year-end week, which is the Friday from December 25 to 31), week
+  by week, against the same weeks of each prior season over 5 and 10 years
+  (median, min, max, seasons used, deviation from the median, and position:
+  below, within or above the prior range). Also the whole
+  draw to the year-end week and the four-week January rebuild once each is in.
+  Seasons are lined up on their year-end week, so dates match within three
+  days. An optional `excluded` drops a prior season from any figure whose weeks
+  a disruption touched; this season's figures are kept and the disruption
+  named. Outside the window it returns None. The weekly run lists it as
+  regional_year_end_<date>, with confirmed ledger disruptions removed. No
+  schema change.
+- agents/03-mechanism-crude.md: the year-end draw is expected (partly tax
+  driven); read the deviation from the median and the range, not the headline
+  draw; an ownership change alone does not cut PADD 3 stocks.
