@@ -32,6 +32,7 @@ from core.calcs import (
     regional_seasonal,
     regional_seasonal_backtest,
     regional_seasonal_surprise,
+    regional_year_end,
     events_as_of,
     spr_allocation_scenarios,
     spr_combined_pace,
@@ -590,6 +591,17 @@ def _disruption_check(records: list[dict], disruptions: DisruptionResult, as_of:
     }]
 
 
+def _confirmed_exclusions(
+    records: list[dict], disruptions: DisruptionResult | None, as_of: datetime | None,
+) -> dict | None:
+    """Weeks the confirmed ledger entries (as they stood at as_of) leave out; None without a ledger."""
+    if disruptions is None or as_of is None:
+        return None
+    day = as_of.astimezone(timezone.utc).date()
+    weeks = [row["week_ending"] for row in weekly_regional_crude(records)]
+    return regional_exclusions(entries_as_of(disruptions.entries, day), weeks, as_of=day)
+
+
 def _calculations(
     records: list[dict], events: list[dict] = (), *, disruptions: DisruptionResult | None = None,
     as_of: datetime | None = None,
@@ -597,7 +609,9 @@ def _calculations(
     """Numbers computed by core/ for the agents to quote, never to recompute.
 
     With the disruption ledger (and as_of), adds regional_disruption_check:
-    the seasonal figures with confirmed disruptions removed, beside all weeks.
+    the seasonal figures with confirmed disruptions removed, beside all weeks;
+    regional_year_end (late November to January only) then drops confirmed
+    disruptions from its prior seasons.
     """
     out = []
     for week in weekly_crude_balance(records):
@@ -640,6 +654,14 @@ def _calculations(
         })
     if disruptions is not None and as_of is not None:
         out += _disruption_check(records, disruptions, as_of)
+    year_end = regional_year_end(records, excluded=_confirmed_exclusions(records, disruptions, as_of))
+    if year_end is not None:
+        out.append({
+            "name": f"regional_year_end_{year_end['week_ending']}",
+            "code_ref": "core.calcs.regional_year_end",
+            "result": {key: value for key, value in year_end.items() if key != "records"},
+            "records": year_end["records"],
+        })
     for day in daily_brent_wti_spread(records):
         out.append({
             "name": f"brent_wti_spread_{day['date']}",

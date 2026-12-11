@@ -961,3 +961,34 @@ def test_agents_receive_the_disruption_sensitivity(tmp_path):
     assert scenarios["confirmed_and_uncertain"]["same_as"] == "confirmed"  # no uncertain entries
     assert scenarios["landfall_storms"]["same_as"] == "all_weeks"  # no storm in this ledger
     assert len(calc["records"]) < 20
+
+
+def test_agents_receive_the_year_end_window_with_confirmed_disruptions_removed(tmp_path):
+    # E2c: from late November to four weeks after the year-end week. The ledger's
+    # confirmed Gulf Coast outage touches 2025-11-28, so season 2025 leaves the
+    # PADD 3 baseline but stays in Cushing's.
+    fridays = _fridays("2026-12-04", 60)
+    client = Scripted(happy_replies())
+    with Store(tmp_path / "research.db") as store:
+        for record in _regional_weeks(fridays[:-2], "latest_at_retrieval") + _regional_weeks(fridays[-2:], "first_release"):
+            store.append_evidence(record)
+        weekly_run(store=store, as_of=AS_OF, client=client, run_id="run_x", now=NOW,
+                   question=QUESTION, disruptions_path=_ledger(tmp_path))
+
+    calcs = {c["name"]: c for c in user_data(client.calls[0])["calculations"]}
+    calc = calcs["regional_year_end_2026-12-04"]
+    assert calc["code_ref"] == "core.calcs.regional_year_end"
+    result = calc["result"]
+    assert (result["season"], result["start_week"], result["phase"]) == (2026, "2026-11-20", "draw")
+    assert result["locations"]["padd3"]["path"][-1]["baselines"]["5y"]["n"] == 0
+    assert result["locations"]["cushing"]["path"][-1]["baselines"]["5y"]["seasons"] == [2025]
+    assert result["disruptions"]["excluded_weeks"] == {"cushing": 0, "gulf_coast": 3}
+    assert len(calc["records"]) < 40
+
+
+def test_no_year_end_window_outside_the_season():
+    from run.weekly import _calculations
+
+    names = [c["name"] for c in _calculations(_regional_weeks(_fridays("2026-10-02", 20), "latest_at_retrieval"))]
+    assert any(name.startswith("regional_crude_week_ending_") for name in names)
+    assert not any(name.startswith("regional_year_end_") for name in names)

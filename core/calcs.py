@@ -762,6 +762,153 @@ def regional_disruption_sensitivity(
     }
 
 
+# Year-end window (E2c, from Ask Ray ray_d18c792ec3): Gulf Coast refiners draw
+# crude stocks into December 31 (a tax-driven draw) and rebuild in January.
+# Each season is lined up on its year-end week, the Friday from December 25 to
+# 31; the start is five weeks before (a Friday from November 20 to 26) and the
+# January rebuild is the four weeks after.
+YEAR_END_DRAW_WEEKS = 5
+YEAR_END_REBUILD_WEEKS = 4
+YEAR_END_LOCATIONS = {  # name -> (stock figure, disruption ledger location)
+    "padd3": ("padd3_stocks_kbbl", "gulf_coast"),
+    "cushing": ("cushing_stocks_kbbl", "cushing"),
+}
+
+
+def regional_year_end(
+    records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS, excluded: dict | None = None,
+) -> dict | None:
+    """This season's year-end stock path at PADD 3 and Cushing against prior seasons.
+
+    Uses the rows of weekly_regional_crude. Only while the latest week is within
+    the window, from four weeks before the year-end week to four weeks after it;
+    otherwise None. Gives season (the year of the December 31), start_week,
+    year_end_week, weeks_from_year_end of the latest week and phase ("draw" up
+    to the year-end week, "rebuild" after). Per location (padd3, cushing):
+      path               each week so far after the start: week_ending,
+                         weeks_from_year_end, change_kbbl (stocks minus those of
+                         the start week) and baselines
+      draw_to_year_end   start week to the year-end week
+      january_rebuild    year-end week to four weeks after it
+    For the two whole-season figures, actual is None until its last week is in.
+    Baselines, per span of N prior seasons: n, seasons (the years used),
+    median, min, max, deviation_from_median, position (below_range,
+    within_range or above_range; None without an actual or a prior season).
+    A prior season is lined up by
+    weeks from its own year-end week, so dates match within three days.
+    `excluded` ({location: {week_ending: [ids]}}) leaves out a prior season's
+    figure when any week it sums (after the start, up to its week) is
+    excluded; PADD 3 uses gulf_coast, Cushing cushing. This season's figures
+    are kept, and the result gains `disruptions`: excluded_weeks (count per
+    location) and this_season (the excluded weeks in this season so far).
+    Cites the start and latest weeks. The draw itself stays in the seasonal
+    baseline: this says whether this season's draw is unusual, not why.
+    """
+    if any(n < 1 for n in years):
+        raise ValueError("years must be at least 1")
+    excluded = _checked_exclusions(excluded)
+    rows = weekly_regional_crude(records)
+    if not rows:
+        return None
+    latest = rows[-1]
+    day = date.fromisoformat(latest["week_ending"])
+    season = day.year if day.month >= 7 else day.year - 1
+    year_end = _year_end_week(season)
+    gap = (day - year_end).days
+    k_now = gap // DAYS_PER_WEEK
+    if gap % DAYS_PER_WEEK or not -YEAR_END_DRAW_WEEKS < k_now <= YEAR_END_REBUILD_WEEKS:
+        return None
+    by_day = {date.fromisoformat(row["week_ending"]): row for row in rows}
+    start = by_day.get(_season_week(season, -YEAR_END_DRAW_WEEKS))
+    if start is None:
+        return None
+    steps = range(-YEAR_END_DRAW_WEEKS + 1, k_now + 1)
+    this_weeks = [_season_week(season, k).isoformat() for k in steps]
+
+    locations = {}
+    for name, (figure, place) in YEAR_END_LOCATIONS.items():
+        weeks_out = set() if excluded is None else set(excluded[place])
+
+        def change(s: int, k_from: int, k_to: int, prior: bool):
+            first = by_day.get(_season_week(s, k_from))
+            last = by_day.get(_season_week(s, k_to))
+            if first is None or last is None:
+                return None
+            if prior and any(_season_week(s, k).isoformat() in weeks_out for k in range(k_from + 1, k_to + 1)):
+                return None
+            return _difference(last[figure], first[figure])
+
+        def baselines(actual, k_from: int, k_to: int) -> dict:
+            out = {}
+            for span in years:
+                seen = [(s, change(s, k_from, k_to, True)) for s in range(season - span, season)]
+                out[f"{span}y"] = _range_stats(actual, [(s, v) for s, v in seen if v is not None])
+            return out
+
+        path = []
+        for k in steps:
+            if _season_week(season, k) not in by_day:
+                continue
+            actual = change(season, -YEAR_END_DRAW_WEEKS, k, False)
+            path.append({
+                "week_ending": _season_week(season, k).isoformat(),
+                "weeks_from_year_end": k,
+                "change_kbbl": actual,
+                "baselines": baselines(actual, -YEAR_END_DRAW_WEEKS, k),
+            })
+        draw = change(season, -YEAR_END_DRAW_WEEKS, 0, False) if k_now >= 0 else None
+        rebuild = change(season, 0, YEAR_END_REBUILD_WEEKS, False) if k_now >= YEAR_END_REBUILD_WEEKS else None
+        locations[name] = {
+            "path": path,
+            "draw_to_year_end": {"actual": draw, "baselines": baselines(draw, -YEAR_END_DRAW_WEEKS, 0)},
+            "january_rebuild": {"actual": rebuild, "baselines": baselines(rebuild, 0, YEAR_END_REBUILD_WEEKS)},
+        }
+
+    ids = list(start["records"])
+    ids += [i for i in latest["records"] if i not in ids]
+    out = {
+        "week_ending": latest["week_ending"],
+        "season": season,
+        "start_week": start["week_ending"],
+        "year_end_week": year_end.isoformat(),
+        "weeks_from_year_end": k_now,
+        "phase": "draw" if k_now <= 0 else "rebuild",
+        "locations": locations,
+        "records": ids,
+    }
+    if excluded is not None:
+        out["disruptions"] = {
+            "excluded_weeks": _excluded_counts(excluded),
+            "this_season": _touched(excluded, this_weeks, by_week=True),
+        }
+    return out
+
+
+def _year_end_week(season: int) -> date:
+    """The Friday from December 25 to 31 of the season's year."""
+    day = date(season, 12, 25)
+    return day + timedelta(days=(4 - day.weekday()) % 7)
+
+
+def _season_week(season: int, k: int) -> date:
+    return _year_end_week(season) + timedelta(days=DAYS_PER_WEEK * k)
+
+
+def _range_stats(actual, seen: list[tuple[int, float]]) -> dict:
+    values = [value for _, value in seen]
+    median = statistics.median(values) if values else None
+    return {
+        "n": len(values),
+        "seasons": [s for s, _ in seen],
+        "median": _rounded(median),
+        "min": _rounded(min(values)) if values else None,
+        "max": _rounded(max(values)) if values else None,
+        "deviation_from_median": _rounded(_difference(actual, median)),
+        "position": None if actual is None or not values else
+        "below_range" if actual < min(values) else "above_range" if actual > max(values) else "within_range",
+    }
+
+
 def _spread(values: list):
     """Largest minus smallest of the known values; None with fewer than two."""
     known = [v for v in values if v is not None]
