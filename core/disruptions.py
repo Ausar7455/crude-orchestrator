@@ -93,3 +93,38 @@ def excluded_weeks(
                 continue
             out.setdefault(week, []).append(entry["disruption_id"])
     return {week: out[week] for week in sorted(out)}
+
+
+LOCATIONS = ("cushing", "gulf_coast")
+
+
+def entries_as_of(entries: Iterable[dict], as_of: date) -> list[dict]:
+    """The entries as they stood on as_of, so no later knowledge leaks in.
+
+    An event that started after as_of is left out. One restored after as_of
+    is treated as still ongoing (restoration None). The input is not changed.
+    """
+    out = []
+    for entry in entries:
+        if date.fromisoformat(entry["start"]) > as_of:
+            continue
+        if entry["restoration"] is not None and date.fromisoformat(entry["restoration"]) > as_of:
+            entry = dict(entry, restoration=None)
+        out.append(entry)
+    return out
+
+
+def regional_exclusions(
+    entries: Iterable[dict],
+    week_endings: Iterable[str],
+    *,
+    statuses: tuple[str, ...] = ("confirmed",),
+    as_of: date | None = None,
+) -> dict[str, dict[str, list[str]]]:
+    """excluded_weeks for Cushing and the Gulf Coast: {location: {week: [ids]}}."""
+    entries = list(entries)
+    weeks = list(week_endings)
+    return {
+        location: excluded_weeks(entries, location, weeks, statuses=statuses, as_of=as_of)
+        for location in LOCATIONS
+    }

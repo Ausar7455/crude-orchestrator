@@ -261,7 +261,9 @@ SEASONAL_METRICS = (
 )
 
 
-def regional_seasonal(records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS) -> dict | None:
+def regional_seasonal(
+    records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS, excluded: dict | None = None,
+) -> dict | None:
     """How the latest regional week compares with the same time of year before.
 
     Uses the rows of weekly_regional_crude. For the latest week, each metric in
@@ -276,17 +278,23 @@ def regional_seasonal(records: Iterable[dict], *, years: tuple[int, ...] = SEASO
     Statistics are None when n is too small for them. This shows whether a figure
     is seasonally unusual; it has no adjustment for maintenance, exports,
     hurricanes or outages and uses no futures prices.
+    `excluded` ({location: {week_ending: [disruption ids]}}, from
+    core.disruptions.regional_exclusions) leaves disrupted weeks out of the
+    baseline; see _without_disrupted. The latest actual is always kept, and the
+    result then gains `disruptions`: excluded_weeks (count per location) and
+    latest_week (the ids that touched the latest week, by location).
     Only the latest week's record ids are listed; the history is in the store.
     Returns None when there is no complete regional week.
     """
     if any(n < 1 for n in years):
         raise ValueError("years must be at least 1")
+    excluded = _checked_exclusions(excluded)
     rows = weekly_regional_crude(records)
     if not rows:
         return None
     latest = rows[-1]
     target = date.fromisoformat(latest["week_ending"])
-    by_day = {date.fromisoformat(row["week_ending"]): row for row in rows}
+    by_day = {date.fromisoformat(row["week_ending"]): row for row in _without_disrupted(rows, excluded)}
 
     metrics = {}
     for metric in SEASONAL_METRICS:
@@ -299,12 +307,18 @@ def regional_seasonal(records: Iterable[dict], *, years: tuple[int, ...] = SEASO
             baselines[f"{span}y"] = _seasonal_stats(actual, seen)
         metrics[metric] = {"actual": actual, "baselines": baselines}
 
-    return {
+    out = {
         "week_ending": latest["week_ending"],
         "window_days": SEASONAL_WINDOW_DAYS,
         "metrics": metrics,
         "records": list(latest["records"]),
     }
+    if excluded is not None:
+        out["disruptions"] = {
+            "excluded_weeks": _excluded_counts(excluded),
+            "latest_week": _touched(excluded, [latest["week_ending"]], by_week=False),
+        }
+    return out
 
 
 def _prior_windows(by_day: dict, target: date, metric: str, span: int) -> list[list[float]]:
@@ -351,6 +365,7 @@ BACKTEST_MIN_WEEKS = 52
 
 def regional_seasonal_backtest(
     records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS, min_weeks: int = BACKTEST_MIN_WEEKS,
+    excluded: dict | None = None,
 ) -> dict | None:
     """How well each seasonal baseline would have forecast past regional weeks.
 
@@ -371,13 +386,18 @@ def regional_seasonal_backtest(
                    mean), or None when same_targets has fewer than min_weeks
     The history is today's EIA values (latest at retrieval), not first releases,
     so this measures the baseline method, not what was known each week.
+    With `excluded` (as in regional_seasonal), disrupted weeks leave the
+    baselines and are skipped as targets too, so the errors measure accuracy in
+    normal operations; the result then gains `disruptions.excluded_weeks`.
     Only the latest week's record ids are listed. None without a regional week.
     """
     if any(n < 1 for n in years):
         raise ValueError("years must be at least 1")
-    rows = weekly_regional_crude(records)
-    if not rows:
+    excluded = _checked_exclusions(excluded)
+    all_rows = weekly_regional_crude(records)
+    if not all_rows:
         return None
+    rows = _without_disrupted(all_rows, excluded)
     by_day = {date.fromisoformat(row["week_ending"]): row for row in rows}
     longest = max(years)
 
@@ -420,7 +440,7 @@ def regional_seasonal_backtest(
             "chosen": chosen,
         }
 
-    return {
+    out = {
         "week_ending": rows[-1]["week_ending"],
         "first_target": min(tested_days) if tested_days else None,
         "last_target": max(tested_days) if tested_days else None,
@@ -429,6 +449,9 @@ def regional_seasonal_backtest(
         "metrics": metrics,
         "records": list(rows[-1]["records"]),
     }
+    if excluded is not None:
+        out["disruptions"] = {"excluded_weeks": _excluded_counts(excluded)}
+    return out
 
 
 def _error_stats(errors: list[dict]) -> dict:
@@ -453,6 +476,7 @@ SURPRISE_METRICS = ("cushing_change_kbbl", "padd3_change_kbbl")
 
 def regional_seasonal_surprise(
     records: Iterable[dict], *, years: tuple[int, ...] = SEASONAL_YEARS, backtest: dict | None = None,
+    excluded: dict | None = None,
 ) -> dict | None:
     """Cumulative seasonal surprise in Cushing and Gulf Coast stocks.
 
@@ -466,16 +490,22 @@ def regional_seasonal_surprise(
     (computed here when not passed in), or is None when it picked none.
     This is against the season, not against analyst expectations, and has no
     adjustment for maintenance, exports, hurricanes or outages.
+    With `excluded` (as in regional_seasonal), disrupted weeks leave the
+    expected values (and the backtest computed here); the weeks summed keep
+    their actual changes, and `disruptions.weeks_summed` names any of them a
+    disruption touched ({location: {week: [ids]}}).
     Cites the records of the weeks summed. None without a regional week.
     """
     if any(n < 1 for n in years):
         raise ValueError("years must be at least 1")
+    excluded = _checked_exclusions(excluded)
     rows = weekly_regional_crude(records)
     if not rows:
         return None
     if backtest is None:
-        backtest = regional_seasonal_backtest(records, years=years)
+        backtest = regional_seasonal_backtest(records, years=years, excluded=excluded)
     by_day = {date.fromisoformat(row["week_ending"]): row for row in rows}
+    baseline_days = {date.fromisoformat(row["week_ending"]): row for row in _without_disrupted(rows, excluded)}
     latest = date.fromisoformat(rows[-1]["week_ending"])
     longest = max(SURPRISE_WEEKS)
     recent = [by_day.get(latest - timedelta(days=DAYS_PER_WEEK * k)) for k in range(longest)]
@@ -487,7 +517,7 @@ def regional_seasonal_surprise(
             if row is None or row[metric] is None:
                 weekly.append(None)
                 continue
-            by_year = _prior_windows(by_day, date.fromisoformat(row["week_ending"]), metric, max(years))
+            by_year = _prior_windows(baseline_days, date.fromisoformat(row["week_ending"]), metric, max(years))
             gaps = {}
             for span in years:
                 expected = _estimates([v for values in by_year[:span] for v in values])
@@ -524,12 +554,180 @@ def regional_seasonal_surprise(
         for record_id in (row or {}).get("records", []):
             if record_id not in ids:
                 ids.append(record_id)
-    return {
+    out = {
         "week_ending": rows[-1]["week_ending"],
         "weeks": list(SURPRISE_WEEKS),
         "metrics": metrics,
         "records": ids,
     }
+    if excluded is not None:
+        summed = [row["week_ending"] for row in recent if row is not None]
+        out["disruptions"] = {
+            "excluded_weeks": _excluded_counts(excluded),
+            "weeks_summed": _touched(excluded, summed, by_week=True),
+        }
+    return out
+
+
+# Which disruption ledger location each regional figure belongs to.
+DISRUPTION_LOCATIONS = ("cushing", "gulf_coast")
+# Two versions disagree a lot when they differ by at least half a seasonal
+# standard deviation of the version with disruptions removed.
+DISRUPTION_GAP_STDEVS = 0.5
+
+
+def regional_disruption_check(
+    records: Iterable[dict], excluded: dict, *, years: tuple[int, ...] = SEASONAL_YEARS,
+    min_weeks: int = BACKTEST_MIN_WEEKS,
+) -> dict | None:
+    """The seasonal figures with every week and with disruptions removed, side by side.
+
+    `excluded` is {location: {week_ending: [disruption ids]}} from
+    core.disruptions.regional_exclusions. Gives excluded_weeks (count per
+    location) and latest_week (ids touching the latest week). When no week is
+    excluded the two versions are the same, so seasonal, backtest and surprise
+    are None. Otherwise, per metric:
+      seasonal   per span: n, mean, median, deviation_in_stdevs for all_weeks and
+                 removed; large_gap when the means or medians differ by at least
+                 DISRUPTION_GAP_STDEVS of the removed version's stdev
+      backtest   the chosen span and estimator of each version; pick_differs
+      surprise   the chosen 3- and 4-week surprise of each version; large_gap
+                 when they differ by at least DISRUPTION_GAP_STDEVS of the removed
+                 version's weekly stdev (at its chosen span) times the square
+                 root of the weeks summed
+    large_gap is None when a number it needs is missing. large_gaps lists every
+    gap flagged, e.g. "seasonal padd3_change_kbbl 10y". Cites the latest week.
+    None without a regional week.
+    """
+    excluded = _checked_exclusions(excluded)
+    rows = weekly_regional_crude(records)
+    if not rows:
+        return None
+    latest = rows[-1]
+    counts = _excluded_counts(excluded)
+    out = {
+        "week_ending": latest["week_ending"],
+        "excluded_weeks": counts,
+        "latest_week": _touched(excluded, [latest["week_ending"]], by_week=False),
+        "seasonal": None,
+        "backtest": None,
+        "surprise": None,
+        "large_gaps": [],
+        "records": list(latest["records"]),
+    }
+    if not any(counts.values()):
+        return out
+
+    seasonal = [regional_seasonal(records, years=years),
+                regional_seasonal(records, years=years, excluded=excluded)]
+    backtest = [regional_seasonal_backtest(records, years=years, min_weeks=min_weeks),
+                regional_seasonal_backtest(records, years=years, min_weeks=min_weeks, excluded=excluded)]
+    surprise = [regional_seasonal_surprise(records, years=years, backtest=backtest[0]),
+                regional_seasonal_surprise(records, years=years, backtest=backtest[1], excluded=excluded)]
+    gaps = out["large_gaps"]
+
+    out["seasonal"] = {}
+    for metric in SEASONAL_METRICS:
+        out["seasonal"][metric] = {}
+        for span in years:
+            every, removed = (s["metrics"][metric]["baselines"][f"{span}y"] for s in seasonal)
+            differences = [_difference(every[key], removed[key]) for key in ("mean", "median")]
+            gap = None if None in differences else max(abs(d) for d in differences)
+            flag = _large_gap(gap, removed["stdev"])
+            out["seasonal"][metric][f"{span}y"] = {
+                "all_weeks": {key: every[key] for key in ("n", "mean", "median", "deviation_in_stdevs")},
+                "removed": {key: removed[key] for key in ("n", "mean", "median", "deviation_in_stdevs")},
+                "large_gap": flag,
+            }
+            if flag:
+                gaps.append(f"seasonal {metric} {span}y")
+
+    out["backtest"] = {}
+    for metric in SEASONAL_METRICS:
+        picks = [b["metrics"][metric]["chosen"] for b in backtest]
+        out["backtest"][metric] = {
+            "all_weeks": picks[0],
+            "removed": picks[1],
+            "pick_differs": None if None in picks else
+            (picks[0]["span"], picks[0]["estimator"]) != (picks[1]["span"], picks[1]["estimator"]),
+        }
+
+    out["surprise"] = {}
+    for metric in SURPRISE_METRICS:
+        every, removed = (s["metrics"][metric]["chosen"] for s in surprise)
+        stdev = None
+        if removed is not None:
+            stdev = seasonal[1]["metrics"][metric]["baselines"][removed["span"]]["stdev"]
+        out["surprise"][metric] = {}
+        for count in SURPRISE_WEEKS:
+            a = None if every is None else every[f"{count}w"]
+            b = None if removed is None else removed[f"{count}w"]
+            gap = _difference(a, b)
+            flag = _large_gap(None if gap is None else abs(gap),
+                              None if stdev is None else stdev * math.sqrt(count))
+            out["surprise"][metric][f"{count}w"] = {"all_weeks": a, "removed": b, "large_gap": flag}
+            if flag:
+                gaps.append(f"surprise {metric} {count}w")
+    return out
+
+
+def _large_gap(gap, scale):
+    if gap is None or scale is None:
+        return None
+    return gap > 0 and gap >= DISRUPTION_GAP_STDEVS * scale
+
+
+def _checked_exclusions(excluded: dict | None) -> dict | None:
+    """Every location present (empty when not given); an unknown one raises ValueError."""
+    if excluded is None:
+        return None
+    unknown = sorted(set(excluded) - set(DISRUPTION_LOCATIONS))
+    if unknown:
+        raise ValueError(f"unknown disruption location: {', '.join(unknown)}")
+    return {location: dict(excluded.get(location) or {}) for location in DISRUPTION_LOCATIONS}
+
+
+def _figure_location(metric: str) -> str:
+    return "cushing" if metric.startswith("cushing_") else "gulf_coast"
+
+
+def _without_disrupted(rows: list[dict], excluded: dict | None) -> list[dict]:
+    """Copies of the rows with each seasonal figure a disruption touched set to None.
+
+    Cushing figures use Cushing exclusions, PADD 3 figures Gulf Coast ones. A
+    weekly figure is out when its week is excluded; a four-week figure (*_4w_*)
+    when any of its four weeks is. Without exclusions the rows are returned as is.
+    """
+    if excluded is None:
+        return rows
+    out = []
+    for row in rows:
+        day = date.fromisoformat(row["week_ending"])
+        clean = dict(row)
+        for metric in SEASONAL_METRICS:
+            count = REGIONAL_LOOKBACK_WEEKS if "_4w_" in metric else 1
+            weeks = excluded[_figure_location(metric)]
+            if any((day - timedelta(days=DAYS_PER_WEEK * k)).isoformat() in weeks for k in range(count)):
+                clean[metric] = None
+        out.append(clean)
+    return out
+
+
+def _excluded_counts(excluded: dict) -> dict:
+    return {location: len(excluded[location]) for location in DISRUPTION_LOCATIONS}
+
+
+def _touched(excluded: dict, weeks: list[str], *, by_week: bool) -> dict:
+    """The exclusions among `weeks`, by location (locations with none left out).
+
+    by_week: {location: {week: ids}}; otherwise {location: ids} for one week.
+    """
+    out = {}
+    for location in DISRUPTION_LOCATIONS:
+        hits = {week: list(excluded[location][week]) for week in sorted(weeks) if week in excluded[location]}
+        if hits:
+            out[location] = hits if by_week else [i for ids in hits.values() for i in ids]
+    return out
 
 
 def _years_back(day: date, years: int) -> date:

@@ -18,7 +18,7 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
-from core.disruptions import excluded_weeks, qualifies, severe
+from core.disruptions import entries_as_of, excluded_weeks, qualifies, regional_exclusions, severe
 from steward.regional_disruptions import load_regional_disruptions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -215,3 +215,29 @@ def test_unquoted_dates_in_the_file_are_read(tmp_path):
     result = load_regional_disruptions(path)
     assert result.rejected == []
     assert result.entries[0]["start"] == "2021-08-29"
+
+
+# --- E2b-2b: what the seasonal figures receive ----------------------------
+
+def test_entries_are_cut_at_the_as_of_date():
+    # An event that had not started is left out; one restored later is ongoing.
+    entries = [
+        entry(disruption_id="dis_2021_001", start="2021-08-29", restoration="2021-09-20"),
+        entry(disruption_id="dis_2021_002", start="2021-10-01", restoration="2021-10-05"),
+    ]
+    cut = entries_as_of(entries, date(2021, 9, 10))
+    assert [e["disruption_id"] for e in cut] == ["dis_2021_001"]
+    assert cut[0]["restoration"] is None
+    assert entries[0]["restoration"] == "2021-09-20"  # the input is not changed
+    assert entries_as_of(entries, date(2022, 1, 1)) == entries
+
+
+def test_exclusions_come_per_location():
+    weeks = fridays("2021-08-20", 8)
+    entries = [entry(), entry(disruption_id="dis_2021_002", location="cushing", kind="storage",
+                              capacity_lost_pct=12, start="2021-10-01", restoration="2021-10-04")]
+    result = regional_exclusions(entries, weeks)
+    assert set(result) == {"cushing", "gulf_coast"}
+    assert result["gulf_coast"] == excluded_weeks(entries, "gulf_coast", weeks)
+    assert result["cushing"] == excluded_weeks(entries, "cushing", weeks)
+    assert regional_exclusions([entry(status="uncertain")], weeks) == {"cushing": {}, "gulf_coast": {}}

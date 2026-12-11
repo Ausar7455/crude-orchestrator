@@ -114,6 +114,9 @@ def test_the_mechanism_agent_ranks_where_the_barrels_were_offset():
         "regional_surprise_week_ending",
         "never add up weeks yourself",
         "not against analyst expectations",
+        "regional_disruption_check",
+        "disruptions removed",
+        "large_gaps",
     ):
         assert phrase in text, phrase
 
