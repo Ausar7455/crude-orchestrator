@@ -118,9 +118,40 @@ def test_sign_in_hides_any_key_from_the_tool(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "old")
     seen = {}
     ok = keys.renew_sign_in(check=lambda: "ok", which=lambda _: "ant",
-                            run=lambda args, env: seen.update(args=args, env=env))
+                            run=lambda args, env: seen.update(args=args, env=env) or types.SimpleNamespace(returncode=0))
     assert ok and seen["args"] == ["ant", "auth", "login"] and "ANTHROPIC_API_KEY" not in seen["env"]
     assert not keys.renew_sign_in(which=lambda _: None)
+
+
+def test_a_cancelled_sign_in_is_not_reported_as_done():
+    # The old sign-in may still work, so check() alone would say ok.
+    assert not keys.renew_sign_in(check=lambda: "ok", which=lambda _: "ant",
+                                  run=lambda args, env: types.SimpleNamespace(returncode=1))
+
+
+def test_a_key_ending_today_keeps_its_date(tmp_path):
+    path = env(tmp_path, "EIA_API_KEY=old\n")
+    answers = iter([TODAY.isoformat(), ""])
+    keys.renew_key("EIA_API_KEY", path, TODAY, ask=lambda _: next(answers), secret=lambda _: "new",
+                   browse=lambda _: True)
+    assert keys.read_env(path)["EIA_API_KEY_EXPIRES"] == TODAY.isoformat()
+
+
+def test_a_key_set_outside_env_is_named_and_not_renewed(tmp_path, monkeypatch, capsys):
+    path = env(tmp_path, "EIA_API_KEY=file-secret\n")
+    monkeypatch.setenv("EIA_API_KEY", "windows-secret")
+    swaps = []
+    code = keys.main(["renew", "EIA_API_KEY"], env_path=path, today=TODAY, check=lambda: "ok",
+                     ask=lambda _: "y", swap=lambda *a: swaps.append(a) or True)
+    out = capsys.readouterr().out
+    assert code == keys.DUE and swaps == [] and "outside .env" in out and "secret" not in out
+
+
+def test_sign_in_set_outside_env_is_what_gets_listed(tmp_path, monkeypatch, capsys):
+    path = env(tmp_path, "ANTHROPIC_API_KEY=k\nANTHROPIC_API_KEY_EXPIRES=2026-01-01\n")
+    monkeypatch.setenv("CLAUDE_AUTH", "signin")
+    assert keys.main([], env_path=path, today=TODAY, check=lambda: "ok") == 0
+    assert "browser sign-in" in capsys.readouterr().out
 
 
 # --- the Claude check in core/llm.py ---

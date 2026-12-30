@@ -55,6 +55,15 @@ def read_env(path: Path) -> dict[str, str]:
     return values
 
 
+def set_outside(values: dict[str, str], environ) -> set[str]:
+    """Settings Windows (or the terminal) already holds with a different value.
+
+    Those win over .env in every run, so changing .env would have no effect.
+    """
+    return {name for name in [*PAGES, "CLAUDE_AUTH"]
+            if name in environ and environ[name].strip() != values.get(name, "").strip()}
+
+
 def end_date(values: dict[str, str], name: str) -> date | None:
     """The date typed as NAME_EXPIRES. Raises ValueError when it is not a date."""
     text = values.get(f"{name}_EXPIRES", "").strip()
@@ -128,7 +137,10 @@ def renew_sign_in(*, check=check_access, run=subprocess.run, which=shutil.which)
     # A key left in the environment would hide the sign-in from the tool.
     env = {k: v for k, v in os.environ.items() if k not in (CLAUDE, "ANTHROPIC_AUTH_TOKEN")}
     print("Your browser is opening. Approve the sign-in there.")
-    run([tool, "auth", "login"], env=env)
+    # Checked first: an older sign-in may still work after a cancelled one.
+    if run([tool, "auth", "login"], env=env).returncode != 0:
+        print("The sign-in did not finish. Nothing changed; try again.")
+        return False
     if check() == "ok":
         print("Done: Claude accepted the new sign-in.")
         return True
@@ -157,7 +169,7 @@ def renew_key(name: str, path: Path, today: date, *, check=check_access, ask=inp
     ends = ask("End date shown on the page, like 2027-04-05 (Enter if it has none): ").strip()
     while ends:
         try:
-            if date.fromisoformat(ends) > today:
+            if date.fromisoformat(ends) >= today:
                 break
             print("That date has already passed.")
         except ValueError:
@@ -200,12 +212,18 @@ def main(argv: list[str] | None = None, *, env_path: Path = ENV_PATH, today: dat
     now = today or date.today()
 
     values = read_env(env_path)
+    outside = set_outside(values, os.environ)
+    # Describe what a run would really use, which is also what check() tests.
+    values.update({name: os.environ[name] for name in outside})
     load_env_file(env_path, os.environ)  # check_access reads the environment
     claude = check()
     due = problems(values, now, claude)
     if args.watch:
         return DUE if due else 0
     print(report(values, due, claude))
+    for name in sorted(outside):
+        print(f"{name} is also set outside .env, and that value wins. Remove it from your "
+              "Windows environment variables, then open a new terminal.")
     if args.action == "list":
         return DUE if due else 0
 
@@ -216,7 +234,10 @@ def main(argv: list[str] | None = None, *, env_path: Path = ENV_PATH, today: dat
     done = True
     for name in targets:
         print()
-        if ask(f"Renew {name} now? [y/N] ").strip().lower() != "y":
+        if name in outside:
+            print(f"{name} was not renewed: remove the value set outside .env first.")
+            done = False
+        elif ask(f"Renew {name} now? [y/N] ").strip().lower() != "y":
             print("Left as it is.")
             done = False
         elif name == CLAUDE and uses_sign_in(values):
