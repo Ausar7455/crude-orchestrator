@@ -154,6 +154,20 @@ def test_sign_in_set_outside_env_is_what_gets_listed(tmp_path, monkeypatch, caps
     assert "browser sign-in" in capsys.readouterr().out
 
 
+def test_a_leftover_key_does_not_block_renewing_the_sign_in(tmp_path, monkeypatch):
+    path = env(tmp_path, "CLAUDE_AUTH=signin\n")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "leftover")
+    assert keys.main(["renew"], env_path=path, today=TODAY, check=lambda: "refused",
+                     ask=lambda _: "y", sign_in=lambda: True) == 0
+
+
+def test_the_env_file_date_is_not_used_for_a_key_set_outside_it(tmp_path, monkeypatch, capsys):
+    path = env(tmp_path, "EIA_API_KEY=k\nEIA_API_KEY_EXPIRES=2026-12-31\n")
+    monkeypatch.setenv("EIA_API_KEY", "other")
+    assert keys.main([], env_path=path, today=TODAY, check=lambda: "ok") == 0
+    assert "2026-12-31" not in capsys.readouterr().out
+
+
 # --- the Claude check in core/llm.py ---
 
 @pytest.mark.parametrize("error, answer", [

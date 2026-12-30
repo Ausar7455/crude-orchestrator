@@ -215,6 +215,10 @@ def main(argv: list[str] | None = None, *, env_path: Path = ENV_PATH, today: dat
     outside = set_outside(values, os.environ)
     # Describe what a run would really use, which is also what check() tests.
     values.update({name: os.environ[name] for name in outside})
+    if uses_sign_in(values):
+        outside.discard(CLAUDE)  # no key is used, so a leftover one changes nothing
+    for name in outside:
+        values.pop(f"{name}_EXPIRES", None)  # that date belongs to the key in .env
     load_env_file(env_path, os.environ)  # check_access reads the environment
     claude = check()
     due = problems(values, now, claude)
