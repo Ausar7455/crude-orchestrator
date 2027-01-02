@@ -448,3 +448,12 @@
 - agents/03-mechanism-crude.md: the year-end draw is expected (partly tax
   driven); read the deviation from the median and the range, not the headline
   draw; an ownership change alone does not cut PADD 3 stocks.
+- run/keys.py with tests: `python -m run.keys` lists each API key and its end
+  date (NAME_EXPIRES in .env), never its value; `renew` replaces one in .env
+  after a y, and tests a new Claude key before saving it. An optional daily
+  Windows check (scripts/install_key_check.ps1) asks three weeks ahead.
+  docs/KEYS.md explains it.
+- core/llm.py: check_access (free) says whether the Claude key works.
+  CLAUDE_AUTH=signin, off by default, uses an `ant auth login` browser sign-in
+  instead of ANTHROPIC_API_KEY; the address stays pinned. Needs anthropic>=2.17.
+- .env.example: MASSIVE_API_KEY slot.
